@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d10">
+<title>Ledger — Personal Finance</title>
+<link rel="stylesheet" href="/static/css/app.css?v=25">
+</head>
+<body>
+
+<div class="app">
+
+  <aside class="side">
+    <div class="brand">
+      <div class="top">
+        <span class="word">Ledger<i>.</i></span>
+        <span class="dash">—</span>
+        <span class="nm" id="owner-name"></span>
+      </div>
+      <span class="ws">Personal · MYR</span>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-label">Workspace</div>
+      <a class="tab on" data-panel="dashboard-panel">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg>
+        Overview
+      </a>
+      <a class="tab" data-panel="reports-panel">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 13V3M2 13h12"/><path d="M5 10l3-4 2.5 2.5L14 4"/></svg>
+        Reports
+      </a>
+      <a class="tab" data-panel="ledger-panel">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4h12M2 8h12M2 12h8"/></svg>
+        Ledger
+      </a>
+      <a class="tab" data-panel="plan-panel">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 7h6M5 10h4"/></svg>
+        Plan
+      </a>
+
+      <div class="nav-label">Capture</div>
+      <a class="tab" data-panel="entry-panel" id="nav-entry">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg>
+        New entry
+      </a>
+      <a class="tab" data-panel="settings-panel">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/></svg>
+        Settings
+      </a>
+    </nav>
+
+    <div class="side-foot">
+      <div class="mini-nw">
+        <div class="lab">Net worth</div>
+        <div class="val" id="side-nw">—</div>
+        <svg id="side-spark" viewBox="0 0 200 34" preserveAspectRatio="none">
+          <path d="" fill="none" stroke="#8b7cf6" stroke-width="1.5"/>
+        </svg>
+      </div>
+      <div class="side-note">Every balance is recomputed from the journal on read.</div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="mnav">
+      <a class="tab on" data-panel="dashboard-panel">Overview</a>
+      <a class="tab" data-panel="reports-panel">Reports</a>
+      <a class="tab" data-panel="ledger-panel">Ledger</a>
+      <a class="tab" data-panel="plan-panel">Plan</a>
+    </div>
+
+    <div class="topbar">
+      <div>
+        <h1 id="view-title">Overview</h1>
+        <div class="sub" id="view-sub">Loading…</div>
+      </div>
+      <div class="actions">
+        <div class="month-wrap" id="month-wrap">
+          <div class="chip" id="month-btn"><span id="month-label">—</span> ▾</div>
+          <div class="menu" id="month-menu"></div>
+        </div>
+        <button class="btn" id="btn-new">+ New entry</button>
+      </div>
+    </div>
+
+    <!-- ============ OVERVIEW ============ -->
+    <section id="dashboard-panel" class="panel">
+      <div class="kpis">
+        <div class="kpi">
+          <div class="lab">Net worth</div>
+          <div class="val" id="nw-figure">—</div>
+          <div class="foot"><span class="pill mut" id="nw-delta">—</span><span id="nw-note"></span></div>
+        </div>
+        <div class="kpi">
+          <div class="lab" id="tm-label">This month net</div>
+          <div class="val" id="tm-net">—</div>
+          <div class="foot"><span id="tm-note"></span></div>
+        </div>
+        <div class="kpi">
+          <div class="lab">Safe to spend</div>
+          <div class="val" id="sts-figure">—</div>
+          <div class="foot"><span id="sts-note"></span></div>
+        </div>
+        <div class="kpi">
+          <div class="lab">Savings rate</div>
+          <div class="val" id="rate-figure">—</div>
+          <div class="foot"><span class="pill mut" id="rate-delta">—</span><span>target 30%</span></div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Net worth</div>
+              <div class="card-sub" id="chart-sub">Monthly close</div>
+            </div>
+            <div class="seg" id="chart-range">
+              <button data-months="6">6M</button>
+              <button data-months="12" class="on">12M</button>
+            </div>
+          </div>
+          <div class="chart-holder" id="nw-chart"></div>
+          <div class="chart-legend">
+            <span><i style="background:#8b7cf6"></i>Net worth</span>
+            <span style="margin-left:auto;color:var(--muted)" id="chart-delta"></span>
+          </div>
+          <div class="stat-strip">
+            <div><div class="sl">Period low</div><div class="sv" id="stat-low">—</div></div>
+            <div><div class="sl">Period high</div><div class="sv" id="stat-high">—</div></div>
+            <div><div class="sl">Best month</div><div class="sv" id="stat-best">—</div></div>
+            <div><div class="sl">Worst month</div><div class="sv" id="stat-worst">—</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Spending</div>
+              <div class="card-sub" id="donut-sub">—</div>
+            </div>
+          </div>
+          <div class="donut-box" id="donut"></div>
+          <div class="legend-list" id="donut-legend"></div>
+          <div class="foot-note" id="donut-note"></div>
+        </div>
+      </div>
+
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Accounts</div>
+              <div class="card-sub">Liquid &amp; debt · ledger vs last recorded actual</div>
+            </div>
+            <div class="chip static" id="snap-note">—</div>
+          </div>
+          <table class="acct-table">
+            <thead><tr><th>Account</th><th class="num">Actual</th><th class="num">Ledger</th><th class="num">Diff</th><th class="right">Status</th></tr></thead>
+            <tbody id="accounts"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Needs attention</div>
+              <div class="card-sub" id="att-sub">—</div>
+            </div>
+          </div>
+          <div id="attention"></div>
+          <div class="plan-pace">
+            <div class="card-sub" id="plan-head">Plan pace</div>
+            <div class="pace-row"><span id="plan-line">—</span><span id="plan-pct">—</span></div>
+            <div class="pace-track"><div id="plan-bar"></div></div>
+            <div class="pace-note" id="plan-note"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ LEDGER ============ -->
+    <section id="ledger-panel" class="panel" style="display:none">
+      <div id="ledger-filters" class="ledger-filters">
+        <input type="date" id="ledger-from" title="From date">
+        <input type="date" id="ledger-to" title="To date">
+        <select id="ledger-account" title="Filter by account">
+          <option value="">All accounts</option>
+        </select>
+        <span id="ledger-count" class="ledger-count">Showing 0 of 0</span>
+      </div>
+      <div class="card">
+        <div id="ledger-table-wrap" class="ledger-table-wrap"></div>
+        <button type="button" id="load-more-btn" class="btn-load-more">Load more</button>
+      </div>
+      <div id="ledger-detail" class="ledger-detail" style="display:none"></div>
+    </section>
+
+    <!-- ============ PLAN ============ -->
+    <section id="plan-panel" class="panel" style="display:none">
+      <div class="plan-controls">
+        <input type="month" id="plan-month" title="Plan period">
+        <button type="button" id="btn-copy-last" class="btn ghost">Copy last month</button>
+      </div>
+      <div id="plan-runrate" class="plan-runrate"></div>
+      <div id="plan-unbudgeted" class="plan-unbudgeted"></div>
+      <div class="card"><div id="plan-table-wrap" class="plan-table-wrap"></div></div>
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><div><div class="card-title">Goals</div><div class="card-sub">What the surplus is for</div></div></div>
+          <div id="plan-goals" class="plan-goals"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><div class="card-title">Forecast</div><div class="card-sub">Next three months</div></div></div>
+          <div id="plan-forecast" class="plan-forecast"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ REPORTS ============ -->
+    <section id="reports-panel" class="panel" style="display:none">
+      <div class="rep-controls">
+        <label for="rep-from">From</label>
+        <input type="date" id="rep-from">
+        <label for="rep-to">To</label>
+        <input type="date" id="rep-to">
+        <button type="button" id="btn-rep-load" class="btn ghost">Load</button>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><div><div class="card-title">Net-worth trend</div><div class="card-sub">Closing balance each month</div></div></div>
+        <div id="rep-nw-chart"></div>
+      </div>
+
+      <div class="grid" style="align-items:start">
+        <div class="card">
+          <div class="card-head"><div><div class="card-title">Where the money went</div><div class="card-sub">Spending by category</div></div></div>
+          <div id="rep-spending"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><div class="card-title">Income vs expense</div><div class="card-sub">For the selected period</div></div></div>
+          <div id="rep-ive"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><div><div class="card-title">Cash flow</div><div class="card-sub">Opening, movement and closing</div></div></div>
+        <div id="rep-cashflow"></div>
+      </div>
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section id="settings-panel" class="panel" style="display:none">
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><div><div class="card-title">About</div></div></div>
+        <p class="muted">Personal double-entry ledger. Every amount is an integer number of sen and
+          every entry balances; history is reversed, never edited or deleted.</p>
+        <p class="muted" style="margin-top:8px">Database: <code>data\personal.db</code>. Back it up before any schema change.</p>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><div><div class="card-title">Record a balance</div></div></div>
+        <p class="muted">Balances are recorded from the command line; the dashboard then shows the
+          difference and offers <em>Adjust to actual</em>.</p>
+        <p style="margin-top:10px"><code>pf.bat balance 1000 12480.00</code> &nbsp;·&nbsp; add <code>--adjust</code> to book the difference</p>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><div><div class="card-title">Maintenance</div></div></div>
+        <ul class="muted list">
+          <li><code>pf.bat today</code> — balances, safe to spend, plan pace</li>
+          <li><code>python tools\backup.py</code> — verified backup into <code>backups\</code>, keeps 30</li>
+          <li><code>python tools\integrity.py</code> — seven checks, exit 1 if any fails</li>
+          <li><code>modules\exports.py</code> — CSV for journal, accounts, snapshots, budget</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><div class="card-title">Warning</div></div></div>
+        <p class="muted">No authentication. This app is reachable by anyone on your Tailnet —
+          do not expose port 8002 to the internet.</p>
+      </div>
+    </section>
+
+    <footer class="page-foot">
+      <span id="foot-recon">Last reconciliation —</span>
+      <span class="right">
+        <span id="foot-accounts"></span>
+        <span class="sep">|</span>
+        <span>journal append-only</span>
+      </span>
+    </footer>
+  </main>
+</div>
+
+<!-- ================= entry drawer ================= -->
+<div class="scrim" id="scrim"></div>
+<div class="drawer" id="entry-drawer">
+  <div class="drawer-top">
+    <div>
+      <h2 id="drawer-title">New entry</h2>
+      <div class="sub">One amount, one account, one category — the other side is derived.</div>
+    </div>
+    <button class="x" id="drawer-x" aria-label="Close">×</button>
+  </div>
+
+  <div class="drawer-body">
+    <div id="entry-kind" class="kinds">
+      <span class="kind-btn active" data-kind="expense">Expense</span>
+      <span class="kind-btn" data-kind="income">Income</span>
+      <span class="kind-btn" data-kind="transfer">Transfer</span>
+      <span class="kind-btn" data-kind="loan_payment">Loan payment</span>
+      <span class="kind-btn" data-kind="opening">Opening</span>
+    </div>
+
+    <form id="entry-form" autocomplete="off">
+      <input type="hidden" id="entry-kind-hidden" value="expense">
+      <div class="form-row" id="date-row">
+        <label for="entry-date">Date</label>
+        <input type="date" id="entry-date" required>
+      </div>
+      <div class="form-row">
+        <label for="entry-desc">Description</label>
+        <input type="text" id="entry-desc" required placeholder="What was it for?">
+      </div>
+      <div class="form-row" id="from-row">
+        <label for="entry-from">From</label>
+        <select id="entry-from"></select>
+      </div>
+      <div class="form-row" id="to-row" style="display:none">
+        <label for="entry-to">To</label>
+        <select id="entry-to"></select>
+      </div>
+      <div class="form-row" id="category-row">
+        <label for="entry-category">Category</label>
+        <select id="entry-category"></select>
+      </div>
+      <div class="form-row">
+        <label for="entry-amount">Amount</label>
+        <div class="amount-wrap">
+          <span class="cur">RM</span>
+          <input type="text" id="entry-amount" required placeholder="1,250.50" inputmode="decimal">
+        </div>
+      </div>
+      <div class="form-row" id="interest-row" style="display:none">
+        <label for="entry-interest">Of which interest</label>
+        <input type="text" id="entry-interest" placeholder="0.00" inputmode="numeric">
+      </div>
+
+      <div id="preview-area" class="preview-area"></div>
+      <div id="preview-error" class="preview-error"></div>
+    </form>
+  </div>
+
+  <div class="drawer-foot">
+    <button type="button" class="btn ghost" id="drawer-cancel">Cancel</button>
+    <button type="button" id="save-btn" class="btn-save">Save</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" style="display:none"></div>
+
+<script src="/static/js/api.js?v=25"></script>
+<script src="/static/js/dashboard.js?v=25"></script>
+<script src="/static/js/entry.js?v=25"></script>
+<script src="/static/js/ledger.js?v=25"></script>
+<script src="/static/js/plan.js?v=25"></script>
+<script src="/static/js/reports.js?v=25"></script>
+<script src="/static/js/app.js?v=25"></script>
+</body>
+</html>

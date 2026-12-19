@@ -1,4 +1,4 @@
-"""Tests for modules/transactions.py — 14 tests.
+"""Tests for modules/transactions.py — 20 tests.
 
 The seeded chart of accounts is enough for every fixture.  Account codes are
 fine to use inside ``tests/`` (they must never appear in ``modules/``).
@@ -10,9 +10,9 @@ import shutil
 import tempfile
 import unittest
 
-from core.db import connect, q1
-from core.errors import NotFoundError, ValidationError
-from core.ledger import natural_balance
+from core.db import connect, q, q1, tx
+from core.errors import ConflictError, NotFoundError, ValidationError
+from core.ledger import natural_balance, reverse
 from modules.accounts import resolve
 from modules.transactions import (
     build_lines,
@@ -417,6 +417,153 @@ class TestTransactions(unittest.TestCase):
 
         # Category net natural_balance is 12000
         self.assertEqual(natural_balance(self.conn, self.groceries_id), 12000)
+
+    def test_replace_twice_is_idempotent(self):
+        """replace() twice with the same arguments: the second call returns
+        the first replacement's id; the journal still holds exactly 3 entries
+        (original + one reversal + one replacement) and the original has
+        exactly one reversal."""
+        old_id = create(
+            self.conn,
+            "expense",
+            "2026-11-02",
+            "Groceries A",
+            10000,
+            from_account_id=self.maybank_id,
+            category_account_id=self.groceries_id,
+        )
+        first_id = replace(
+            self.conn,
+            old_id,
+            "expense",
+            "2026-11-02",
+            "Groceries B",
+            12000,
+            from_account_id=self.maybank_id,
+            category_account_id=self.groceries_id,
+        )
+        # A retry (double-click, timeout, resubmit) is a no-op, not a 409
+        second_id = replace(
+            self.conn,
+            old_id,
+            "expense",
+            "2026-11-02",
+            "Groceries B",
+            12000,
+            from_account_id=self.maybank_id,
+            category_account_id=self.groceries_id,
+        )
+        self.assertEqual(second_id, first_id)
+
+        # Exactly 3 entries: original + reversal + replacement.  No second
+        # reversal, no second repost.
+        cnt = q1(self.conn, "SELECT COUNT(*) AS n FROM journal_entry")["n"]
+        self.assertEqual(int(cnt), 3)
+
+        # The original has exactly one reversal ...
+        revs = q(
+            self.conn,
+            "SELECT id FROM journal_entry WHERE reverses_entry_id = :eid",
+            eid=old_id,
+        )
+        self.assertEqual(len(revs), 1)
+
+        # ... and exactly one entry carries the replacement key, which is
+        # the reposted amount.
+        reps = q(
+            self.conn,
+            "SELECT id FROM journal_entry WHERE source_key = :k",
+            k=f"replace_{old_id}",
+        )
+        self.assertEqual(len(reps), 1)
+        self.assertEqual(int(reps[0]["id"]), first_id)
+        detail = get_entry(self.conn, first_id)
+        self.assertEqual(detail["entry"]["amount_minor"], 12000)
+
+    def test_replace_records_reason(self):
+        """replace(..., reason='typo in amount') records the reason on the
+        reversal: reverse() stores it in each reversal line's memo, and the
+        new entry is the replacement."""
+        old_id = create(
+            self.conn,
+            "expense",
+            "2026-11-02",
+            "Groceries A",
+            10000,
+            from_account_id=self.maybank_id,
+            category_account_id=self.groceries_id,
+        )
+        new_id = replace(
+            self.conn,
+            old_id,
+            "expense",
+            "2026-11-02",
+            "Groceries B",
+            12000,
+            reason="typo in amount",
+            from_account_id=self.maybank_id,
+            category_account_id=self.groceries_id,
+        )
+
+        # The reversal entry exists and every one of its lines carries the
+        # reason as memo.
+        rev = q1(
+            self.conn,
+            "SELECT id FROM journal_entry WHERE reverses_entry_id = :eid",
+            eid=old_id,
+        )
+        self.assertIsNotNone(rev)
+        rev_lines = q(
+            self.conn,
+            "SELECT memo FROM journal_line WHERE entry_id = :eid",
+            eid=int(rev["id"]),
+        )
+        self.assertGreater(len(rev_lines), 0)
+        for line in rev_lines:
+            self.assertEqual(line["memo"], "typo in amount")
+
+        # The new entry is the replacement.
+        row = q1(
+            self.conn,
+            "SELECT source_key, description FROM journal_entry"
+            " WHERE id = :eid",
+            eid=new_id,
+        )
+        self.assertEqual(row["source_key"], f"replace_{old_id}")
+        self.assertEqual(row["description"], "Groceries B")
+
+    def test_replace_after_manual_reverse_still_conflicts(self):
+        """reverse the entry directly, then replace() →
+        ConflictError('already_reversed').  The idempotency shortcut matches
+        only 'replace_{id}', so it must not mask a real double-operation."""
+        old_id = create(
+            self.conn,
+            "expense",
+            "2026-11-02",
+            "Groceries A",
+            10000,
+            from_account_id=self.maybank_id,
+            category_account_id=self.groceries_id,
+        )
+        with tx(self.conn):
+            reverse(self.conn, old_id, "manual reversal")
+
+        with self.assertRaises(ConflictError) as ctx:
+            replace(
+                self.conn,
+                old_id,
+                "expense",
+                "2026-11-02",
+                "Groceries B",
+                12000,
+                from_account_id=self.maybank_id,
+                category_account_id=self.groceries_id,
+            )
+        self.assertEqual(ctx.exception.code, "already_reversed")
+
+        # Nothing new was written: still original + reversal only.
+        cnt = q1(self.conn, "SELECT COUNT(*) AS n FROM journal_entry")["n"]
+        self.assertEqual(int(cnt), 2)
 
     def test_list_entries_filters_by_account(self):
         """two entries on different accounts; list_entries(account_id=X) returns

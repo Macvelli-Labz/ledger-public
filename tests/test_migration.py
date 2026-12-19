@@ -66,14 +66,15 @@ class TestMigration(unittest.TestCase):
         self.assertTrue(expected_triggers.issubset(triggers))
 
     def test_migration_is_rerunnable(self):
-        """A second migrate() call returns [] and schema_migration still has 1 row."""
+        """A second migrate() call returns [] and schema_migration still has
+        exactly one row per available migration."""
         result = migrate(self.conn)
         self.assertEqual(result, [])
         row = q1(
             self.conn,
             "SELECT COUNT(*) FROM schema_migration",
         )
-        self.assertEqual(row[0], 1)
+        self.assertEqual(row[0], len(available_migrations()))
 
     def test_seed_has_core_accounts(self):
         """Core accounts and resolve_keys are seeded correctly."""

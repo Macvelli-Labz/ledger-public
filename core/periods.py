@@ -103,3 +103,9 @@ def days_elapsed(period: str, today: str) -> int:
         return days_in_month(period)
     # today is within the period — day-of-month (1-based)
     return int(today[8:10])
+
+
+def today_local() -> str:
+    """The user's calendar date. Single source of truth for 'today'."""
+    import datetime
+    return datetime.date.today().isoformat()

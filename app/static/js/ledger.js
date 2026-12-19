@@ -12,7 +12,7 @@ var _ledgerLimit = 100;
 function loadLedger() {
   _ledgerOffset = 0;
   _ledgerTotal = 0;
-  _loadEntries();
+  _loadEntries(false);
 
   /* Filter listeners */
   document.getElementById('ledger-from').addEventListener('change', _resetAndLoad);
@@ -32,10 +32,10 @@ function setLedgerAccounts(accounts) {
 
 function _resetAndLoad() {
   _ledgerOffset = 0;
-  _loadEntries();
+  _loadEntries(false);
 }
 
-function _loadEntries() {
+function _loadEntries(append) {
   var url = '/api/transactions?limit=' + _ledgerLimit + '&offset=' + _ledgerOffset;
   var fromVal = document.getElementById('ledger-from').value;
   var toVal = document.getElementById('ledger-to').value;
@@ -47,7 +47,7 @@ function _loadEntries() {
 
   get(url)
     .then(function (data) {
-      _renderTable(data.items, data.total, data.limit, data.offset);
+      _renderTable(data.items, data.total, data.limit, data.offset, append);
       _ledgerTotal = data.total;
       _ledgerOffset = data.offset + data.limit;
     })
@@ -57,45 +57,78 @@ function _loadEntries() {
 }
 
 function _loadMore() {
-  _loadEntries();
+  _loadEntries(true);
 }
 
-function _renderTable(items, total, limit, offset) {
+/* One <tr> per entry — shared by the replace and append paths. */
+function _entryRowHtml(item) {
+  return '<tr class="ledger-row" data-entry-id="' + item.id + '">' +
+    '<td>' + htmlEsc(item.entry_date) + '</td>' +
+    '<td>' + htmlEsc(item.description) + '</td>' +
+    '<td>' + htmlEsc(fmtMinor(item.amount_minor)) + '</td>' +
+    '<td class="source-badge">' + htmlEsc(item.source_type) + '</td>' +
+    '</tr>';
+}
+
+/* Row click → expand. Bound once per row. */
+function _bindLedgerRow(row) {
+  row.addEventListener('click', function () {
+    _expandEntry(parseInt(this.getAttribute('data-entry-id'), 10));
+  });
+}
+
+function _renderTable(items, total, limit, offset, append) {
   var wrap = document.getElementById('ledger-table-wrap');
+
+  /* Guard: an append with no existing <tbody> means the table was replaced
+     under us (e.g. a filter change landed) — fall back to a full replace. */
+  var tbody = wrap.querySelector('tbody');
+  if (append && !tbody) append = false;
+
   if (items.length === 0) {
+    if (append) {
+      /* Nothing new came back; keep the rows on screen, close the button. */
+      document.getElementById('load-more-btn').style.display = 'none';
+      return;
+    }
     wrap.innerHTML = '<p class="no-entries">No entries found.</p>';
     document.getElementById('ledger-count').textContent = 'Showing 0 of 0';
     document.getElementById('load-more-btn').style.display = 'none';
     return;
   }
 
-  var rows = '<table class="ledger-table"><thead><tr>' +
-    '<th>Date</th><th>Description</th><th>Amount</th><th>Source</th></tr></thead><tbody>';
-  items.forEach(function (item) {
-    rows += '<tr class="ledger-row" data-entry-id="' + item.id + '">' +
-      '<td>' + htmlEsc(item.entry_date) + '</td>' +
-      '<td>' + htmlEsc(item.description) + '</td>' +
-      '<td>' + htmlEsc(fmtMinor(item.amount_minor)) + '</td>' +
-      '<td class="source-badge">' + htmlEsc(item.source_type) + '</td>' +
-      '</tr>';
-  });
-  rows += '</tbody></table>';
-  wrap.innerHTML = rows;
+  if (append) {
+    /* Page N+1: add the <tr>s into the existing <tbody>, no wrapper rewrite. */
+    var existing = tbody.querySelectorAll('.ledger-row').length;
+    var newRows = '';
+    items.forEach(function (item) { newRows += _entryRowHtml(item); });
+    tbody.insertAdjacentHTML('beforeend', newRows);
+    var allRows = tbody.querySelectorAll('.ledger-row');
+    for (var i = existing; i < allRows.length; i++) {
+      _bindLedgerRow(allRows[i]);
+    }
+    document.getElementById('ledger-count').textContent =
+      'Showing ' + (offset + items.length) + ' of ' + total;
+  } else {
+    /* First load / filter change: replace the whole table. */
+    var rows = '<table class="ledger-table"><thead><tr>' +
+      '<th>Date</th><th>Description</th><th>Amount</th><th>Source</th></tr></thead><tbody>';
+    items.forEach(function (item) { rows += _entryRowHtml(item); });
+    rows += '</tbody></table>';
+    wrap.innerHTML = rows;
 
-  document.getElementById('ledger-count').textContent =
-    'Showing ' + items.length + ' of ' + total;
+    document.getElementById('ledger-count').textContent =
+      'Showing ' + items.length + ' of ' + total;
+
+    wrap.querySelectorAll('.ledger-row').forEach(function (row) {
+      _bindLedgerRow(row);
+    });
+  }
 
   /* Load more button */
   var remaining = total - (offset + items.length);
   document.getElementById('load-more-btn').style.display =
     remaining > 0 ? '' : 'none';
-
-  /* Row click → expand */
-  wrap.querySelectorAll('.ledger-row').forEach(function (row) {
-    row.addEventListener('click', function () {
-      _expandEntry(parseInt(this.getAttribute('data-entry-id'), 10));
-    });
-  });
 }
 
 function _expandEntry(entryId) {

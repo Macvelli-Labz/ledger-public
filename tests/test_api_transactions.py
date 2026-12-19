@@ -1,4 +1,4 @@
-"""Tests for api/routes_transactions — 7 tests."""
+"""Tests for api/routes_transactions — 8 tests."""
 from __future__ import annotations
 
 import shutil
@@ -125,6 +125,22 @@ class TestApiTransactions(unittest.TestCase):
             "limit": 2, "offset": 2,
         })
         self.assertEqual(len(resp2.json()["items"]), 1)
+
+    def test_list_limit_is_bounded(self):
+        """GET /api/transactions?limit=-1 → 422 (bounded Query, not SQLite
+        LIMIT -1 = unlimited); limit=500 → 200; offset=-1 → 422."""
+        self._seed_accounts()
+
+        resp = self.client.get("/api/transactions", params={"limit": -1})
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.json()["error"]["code"], "validation_error")
+
+        resp2 = self.client.get("/api/transactions", params={"limit": 500})
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.json()["limit"], 500)
+
+        resp3 = self.client.get("/api/transactions", params={"offset": -1})
+        self.assertEqual(resp3.status_code, 422)
 
     # ------------------------------------------------------------------
     def test_reverse_transaction(self):

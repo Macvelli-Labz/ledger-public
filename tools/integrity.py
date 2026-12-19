@@ -29,6 +29,7 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
+from core import periods  # noqa: E402
 from core.db import connect, q, q1  # noqa: E402
 from core.errors import AppError  # noqa: E402
 from modules import reports  # noqa: E402
@@ -36,30 +37,6 @@ from modules import reports  # noqa: E402
 # Accounts that normally carry a debit balance. Used to turn a signed
 # (debit-positive) sum into the figure a human would call the balance.
 _DEBIT_NORMAL = ("asset", "expense")
-
-
-def _natural_signed(conn: sqlite3.Connection, account_id: int, as_of: str,
-                    exclude_entry_id: int | None) -> int:
-    """Debit-positive signed balance for one account, optionally excluding one
-    entry — the snapshot adjustment it gave rise to."""
-    row = q1(
-        conn,
-        (
-            "SELECT COALESCE(SUM(jl.debit_minor), 0) - COALESCE(SUM(jl.credit_minor), 0)"
-            " AS signed_minor"
-            " FROM journal_line jl"
-            " JOIN journal_entry je ON je.id = jl.entry_id"
-            " WHERE jl.account_id = :aid"
-            "   AND je.entry_date <= :as_of"
-            "   AND (:exclude IS NULL OR je.id <> :exclude)"
-        ),
-        aid=account_id,
-        as_of=as_of,
-        exclude=exclude_entry_id,
-    )
-    if row is None:  # an aggregate always returns a row; belt and braces
-        raise RuntimeError("balance query returned no row")
-    return int(row["signed_minor"])
 
 
 def _natural(signed: int, account_type: str) -> int:
@@ -134,11 +111,13 @@ def check_line_sides(conn: sqlite3.Connection) -> dict:
 
 
 def check_line_accounts(conn: sqlite3.Connection) -> dict:
-    """4. Every line points at a real, non-archived account.
+    """4. Every line points at a real account.
 
-    ``account`` has no ``archived_at``, so "posted after archiving" cannot be
-    distinguished from "archived after use". Any posting against an archived
-    account is therefore reported: archive an account only if it was never used.
+    An orphan line — one whose account row is gone — is corruption: nothing
+    downstream can report it, so it must fail.  Postings against an archived
+    account are listed for visibility but are **not** failures: archive hides
+    an account from pickers, it does not erase its history (P22), so an
+    archived account with postings is a legitimate state.
     """
     orphans = q(
         conn,
@@ -157,7 +136,7 @@ def check_line_accounts(conn: sqlite3.Connection) -> dict:
                     "account_id": int(r["account_id"])} for r in orphans]
     archived_list = [{"account_id": int(r["account_id"]), "code": r["code"],
                       "line_count": int(r["n"])} for r in archived]
-    ok = not orphan_list and not archived_list
+    ok = not orphan_list
     return {
         "name": "line_accounts",
         "ok": ok,
@@ -175,13 +154,11 @@ def check_net_worth_identity(conn: sqlite3.Connection) -> dict:
     The identity alone is algebraically guaranteed whenever the journal foots,
     so on its own it proves nothing. The teeth come from comparing
     ``reports.net_worth`` against an independent SUM over every posting: if the
-    report ever filters an account out of one side (an archived account with
-    postings is the obvious way), the money silently vanishes from net worth and
-    this check says so.
+    report ever filters an account out of one side (dropping archived accounts
+    from reporting was exactly that bug, fixed in P22), the money silently
+    vanishes from net worth and this check says so.
     """
-    from datetime import date, timezone
-
-    as_of = date.today().isoformat()
+    as_of = periods.today_local()
 
     # Raw: signed totals per type, from the lines themselves, including archived
     # accounts. Nothing here goes through modules/reports.
@@ -223,46 +200,61 @@ def check_net_worth_identity(conn: sqlite3.Connection) -> dict:
 
 
 def check_snapshot_differences(conn: sqlite3.Connection) -> dict:
-    """6. A snapshot's difference is reproducible by replaying the journal.
+    """6. An adjusted snapshot reproduces from the journal as it stood then.
 
-    Recomputes the ledger figure as of the snapshot date while ignoring the
-    adjustment entry that snapshot produced — the same arithmetic the recorder
-    used before posting it. A tampered row cannot reproduce itself.
+    Replays the account's journal **by entry id** up to and including the
+    snapshot's adjustment entry — the exact state the recorder saw when it
+    computed the adjustment.  Later postings (reversals, backdated
+    corrections, anything inserted afterwards) carry a higher id and are
+    therefore excluded, so the check is reproducible forever, however the
+    ledger evolves.  A tampered row cannot reproduce itself.  Snapshots
+    without an adjustment have nothing to verify and are skipped.
     """
     rows = q(
         conn,
         "SELECT s.id, s.account_id, s.as_of_date, s.actual_balance_minor,"
-        " s.ledger_balance_minor, s.difference_minor, s.adjustment_entry_id,"
-        " a.type AS account_type"
+        " s.adjustment_entry_id, a.type AS account_type"
         " FROM balance_snapshot s JOIN account a ON a.id = s.account_id"
+        " WHERE s.adjustment_entry_id IS NOT NULL"
         " ORDER BY s.id",
     )
     bad = []
     for r in rows:
         account_id = int(r["account_id"])
         as_of = r["as_of_date"]
-        adj = r["adjustment_entry_id"]
-        adj_id = int(adj) if adj is not None else None
-        recomputed = _natural(
-            _natural_signed(conn, account_id, as_of, adj_id), r["account_type"]
+        adj_id = int(r["adjustment_entry_id"])
+        row = q1(
+            conn,
+            (
+                "SELECT COALESCE(SUM(jl.debit_minor), 0)"
+                " - COALESCE(SUM(jl.credit_minor), 0) AS signed_minor"
+                " FROM journal_line jl"
+                " JOIN journal_entry je ON je.id = jl.entry_id"
+                " WHERE jl.account_id = :aid"
+                "   AND je.id <= :adj_id"
+                "   AND je.entry_date <= :as_of"
+            ),
+            aid=account_id,
+            adj_id=adj_id,
+            as_of=as_of,
         )
-        stored_ledger = int(r["ledger_balance_minor"])
+        signed = int(row["signed_minor"]) if row is not None else None
+        replayed = (
+            _natural(signed, r["account_type"]) if signed is not None else None
+        )
         actual = int(r["actual_balance_minor"])
-        stored_diff = int(r["difference_minor"])
-        if recomputed != stored_ledger or (actual - recomputed) != stored_diff:
+        if signed is None or replayed != actual:
             bad.append({
                 "snapshot_id": int(r["id"]),
                 "account_id": account_id,
                 "as_of_date": as_of,
-                "stored_ledger_minor": stored_ledger,
-                "recomputed_ledger_minor": recomputed,
-                "stored_difference_minor": stored_diff,
-                "recomputed_difference_minor": actual - recomputed,
+                "actual_balance_minor": actual,
+                "replayed_ledger_minor": replayed,
             })
     return {
         "name": "snapshot_differences",
         "ok": len(bad) == 0,
-        "detail": {"snapshot_count": len(rows), "mismatch_count": len(bad),
+        "detail": {"checked": len(rows), "mismatch_count": len(bad),
                    "mismatches": bad[:20]},
     }
 
@@ -354,7 +346,7 @@ def _first_line(detail: dict) -> str:
         return "%d bad adjustments, %d orphans" % (
             detail["bad_count"], detail.get("orphan_count", 0))
     if "archived_with_postings_count" in detail:
-        return "%d orphan lines, %d archived accounts with postings" % (
+        return "%d orphan lines, %d archived accounts with postings (informational)" % (
             detail["orphan_count"], detail["archived_with_postings_count"])
     if "report_vs_raw_drift_minor" in detail:
         return "raw net %d, identity %d, report %d (drift %d)" % (
@@ -363,8 +355,8 @@ def _first_line(detail: dict) -> str:
             detail["reported_net_worth_minor"],
             detail["report_vs_raw_drift_minor"])
     if "mismatch_count" in detail:
-        return "%d of %d snapshots unreproducible" % (
-            detail["mismatch_count"], detail.get("snapshot_count", 0))
+        return "%d of %d adjusted snapshots unreproducible" % (
+            detail["mismatch_count"], detail.get("checked", 0))
     if "bad_count" in detail:
         return "%d bad adjustments, %d orphans" % (
             detail["bad_count"], detail.get("orphan_count", 0))

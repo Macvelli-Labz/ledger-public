@@ -20,7 +20,7 @@ _builtin_type = type
 _VALID_TYPES: set[str] = {"asset", "liability", "equity", "income", "expense"}
 
 # subtype → set of allowed types (general is excluded because it matches all)
-_SUBTYPE_ALLOWED: dict[str, Optional[set[str]]] = {
+_SUBTYPE_ALLOWED: dict[str, set[str] | None] = {
     "bank": {"asset"},
     "cash": {"asset"},
     "ewallet": {"asset"},

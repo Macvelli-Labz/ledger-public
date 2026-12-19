@@ -22,7 +22,6 @@ no traceback for an expected error.
 from __future__ import annotations
 
 import argparse
-import datetime
 import os
 import sys
 
@@ -30,6 +29,7 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
+from core import periods  # noqa: E402
 from core.db import connect, q1  # noqa: E402
 from core.errors import AppError, NotFoundError  # noqa: E402
 from core.ledger import reverse as ledger_reverse  # noqa: E402
@@ -51,11 +51,12 @@ def db_path_from_env() -> str:
 def _today() -> str:
     """Today, in the user's local timezone.
 
-    The app's reports and plan pace use ``date.today()``; the CLI must agree with
-    them or a late-evening entry lands in "tomorrow" on one screen and "today" on
-    the other. (Malaysia is UTC+8, so a UTC date differs for eight hours a day.)
+    The CLI and the server now share one clock: every user-day default in the
+    app resolves through :func:`core.periods.today_local`, so a late-evening
+    entry cannot land in "tomorrow" on one screen and "today" on the other.
+    (Malaysia is UTC+8, so a UTC date differs for eight hours a day.)
     """
-    return datetime.date.today().isoformat()
+    return periods.today_local()
 
 
 def resolve_account(conn, token: str) -> int:

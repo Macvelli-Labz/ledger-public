@@ -24,7 +24,9 @@ from tools.migrate import migrate, seed_if_empty  # noqa: E402
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Migrate + seed on startup."""
-    db_file = Path(os.environ.get("PF_DB", "data/personal.db"))
+    # Resolve against the repo root, not the CWD: run.bat does `cd /d`, but
+    # uvicorn may be launched from anywhere. PF_DB still wins.
+    db_file = Path(os.environ.get("PF_DB") or _REPO_ROOT / "data" / "personal.db")
     db_file.parent.mkdir(parents=True, exist_ok=True)
     path = str(db_file)
     conn = connect(path)
@@ -72,11 +74,12 @@ def create_app() -> FastAPI:
     # Files under app/static are served at /static/*, and "/" serves the shell.
     # Mounting StaticFiles at "/" would make /static/js/api.js resolve to
     # app/static/static/js/api.js and 404.
-    app.mount("/static", StaticFiles(directory="app/static"), name="static")
+    app.mount("/static", StaticFiles(directory=str(_REPO_ROOT / "app" / "static")),
+              name="static")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        return FileResponse("app/static/index.html")
+        return FileResponse(str(_REPO_ROOT / "app" / "static" / "index.html"))
 
     return app
 

@@ -285,7 +285,11 @@ function dashRenderChart() {
   for (var k = 1; k < pts.length; k++) {
     moves.push({ label: pts[k].label, full: pts[k].full, v: (pts[k].v - pts[k-1].v) * 100 });
   }
-  var best = moves[0], worst = moves[0];
+  /* A one-month window has no moves; the strip shows zeros rather than
+     letting `best.v` throw and blank the whole dashboard (hit by any view
+     whose trend has a single point, e.g. the first month). */
+  var best = moves[0] || { v: 0, full: lastP.full };
+  var worst = moves[0] || { v: 0, full: lastP.full };
   moves.forEach(function (m) { if (m.v > best.v) best = m; if (m.v < worst.v) worst = m; });
 
   document.getElementById('chart-sub').textContent =
@@ -389,6 +393,11 @@ function renderAccounts(data) {
   if (!rows.length) {
     html = '<tr><td colspan="5" class="muted" style="padding:16px 0">No liquid or debt accounts yet.</td></tr>';
   }
+  /* Adjust posts a snapshot as of the view's date. From a past-month view
+     that is a backdated snapshot (server error / permanent drift), so the
+     button is offered only when the view is closed at today. */
+  var canAdjust = dashAsOf === dashTodayISO();
+
   rows.forEach(function (r) {
     var diff = dashGap(r);
     var matched = diff === 0;
@@ -403,7 +412,7 @@ function renderAccounts(data) {
       '<td class="num" style="color:var(--muted)">' + dashRm(r.balance_minor) + '</td>' +
       '<td class="num ' + (diff ? 'diff-out' : '') + '">' +
         (diff == null ? '\u2014' : (diff > 0 ? '+' : '') + dashRm(diff)) + '</td>' +
-      '<td class="right">' + (diff
+      '<td class="right">' + ((diff && canAdjust)
           ? '<button class="btn-adjust" data-account="' + r.account_id + '" data-actual="' + r.actual_minor + '">Adjust</button>'
           : '<span class="tag ' + (status === 'matched' ? 'ok' : '') + '">' + status + '</span>') +
       '</td></tr>';
@@ -484,14 +493,20 @@ function renderAttention(data) {
     items.push({ warn: true, text: dashRm(data.plan.unbudgeted_minor) + ' spent outside the plan',
                  meta: 'not budgeted in ' + (data.plan.period || ''), when: 'plan' });
   }
-  var unrecon = (data.balances || []).filter(function (r) { return r.code === '3010'; })[0];
+  /* Match the unreconciled account by its resolve_key, never by a hardcoded
+     code (AGENTS §5); the label text comes from the row itself. */
+  var unrecon = (data.balances || []).filter(function (r) {
+    return r.resolve_key === 'unreconciled';
+  })[0];
   if (unrecon && unrecon.balance_minor) {
     items.push({ warn: true, text: 'Unreconciled difference',
-                 meta: dashRm(unrecon.balance_minor) + ' sitting in 3010', when: '3010' });
+                 meta: dashRm(unrecon.balance_minor) + ' sitting in ' + unrecon.name,
+                 when: unrecon.code });
   }
   if (!items.length) {
     items.push({ warn: false, text: 'Every posted entry balances',
-                 meta: '3010 Unreconciled at 0.00 \u00b7 nothing stale', when: 'ok' });
+                 meta: (unrecon ? unrecon.code + ' ' + unrecon.name : 'Unreconciled') +
+                       ' at 0.00 \u00b7 nothing stale', when: 'ok' });
   }
 
   el.innerHTML = items.map(function (it) {

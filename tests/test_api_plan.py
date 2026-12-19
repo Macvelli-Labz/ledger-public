@@ -1,4 +1,4 @@
-"""Tests for api/routes_plan — 7 tests."""
+"""Tests for api/routes_plan — 10 tests."""
 from __future__ import annotations
 
 import shutil
@@ -9,6 +9,8 @@ import unittest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from core.db import connect
+from tools.integrity import CHECKS, check_all
 
 
 class TestApiPlan(unittest.TestCase):
@@ -178,6 +180,38 @@ class TestApiPlan(unittest.TestCase):
         resp4 = self.client.get("/api/plan/goals")
         self.assertEqual(resp4.json()["items"][0]["monthly_planned_minor"], 50000)
 
+    def test_goal_update_rejects_explicit_nulls(self):
+        """PUT /api/plan/goals/{id} with {"name": null} (likewise
+        account_id / target_minor) → 422 bad_goal, not 500; a goal with
+        target_date: null still clears its date."""
+        bank_id = self._seed_asset()
+        goal_id = self.client.post("/api/plan/goals", json={
+            "name": "Holiday Fund",
+            "account_id": bank_id,
+            "target_minor": 500000,
+            "target_date": "2027-06-30",
+        }).json()["id"]
+
+        for bad in ({"name": None}, {"account_id": None},
+                    {"target_minor": None}, {"monthly_planned_minor": None}):
+            resp = self.client.put(f"/api/plan/goals/{goal_id}", json=bad)
+            self.assertEqual(resp.status_code, 422, msg=bad)
+            self.assertEqual(resp.json()["error"]["code"], "bad_goal", msg=bad)
+
+        # The rejected updates changed nothing
+        items = self.client.get("/api/plan/goals").json()["items"]
+        self.assertEqual(items[0]["name"], "Holiday Fund")
+        self.assertEqual(items[0]["account_id"], bank_id)
+        self.assertEqual(items[0]["target_minor"], 500000)
+        self.assertEqual(items[0]["target_date"], "2027-06-30")
+
+        # Clearing the date is legitimate
+        resp2 = self.client.put(f"/api/plan/goals/{goal_id}",
+                                json={"target_date": None})
+        self.assertEqual(resp2.status_code, 200)
+        items2 = self.client.get("/api/plan/goals").json()["items"]
+        self.assertIsNone(items2[0]["target_date"])
+
     # ------------------------------------------------------------------
     def test_dashboard_shape(self):
         """GET /api/dashboard?as_of=2026-10-15 → 200 with all of
@@ -223,6 +257,24 @@ class TestApiPlan(unittest.TestCase):
         self.assertIn("name", check)
         self.assertIn("ok", check)
         self.assertIn("detail", check)
+
+    def test_integrity_route_runs_the_real_checks(self):
+        """GET /api/plan/integrity → the same checks tools.integrity
+        produces on the same DB — seven of them, all ok on a clean seeded
+        DB. Delegation, not a bespoke trial-balance stub."""
+        resp = self.client.get("/api/plan/integrity")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"], body["checks"])
+
+        self.assertEqual(len(CHECKS), 7)
+        conn = connect(os.environ["PF_DB"])
+        try:
+            tool_results = check_all(conn)
+        finally:
+            conn.close()
+        self.assertEqual([c["name"] for c in body["checks"]],
+                         [r["name"] for r in tool_results])
 
     # ------------------------------------------------------------------
     def test_dashboard_plan_uses_the_requested_as_of(self):

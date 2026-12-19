@@ -1,12 +1,14 @@
 """Goal CRUD — the only place that writes to the ``goal`` table.
 
-Dependency direction: modules/goals -> core.db, core.errors, core.ledger.
+Dependency direction: modules/goals -> core.periods, core.db, core.errors,
+core.ledger.
 """
 from __future__ import annotations
 
 import datetime
 import sqlite3
 
+from core import periods
 from core.db import cursor_id, execute, q, tx
 from core.errors import NotFoundError, ValidationError
 from core.ledger import natural_balance
@@ -21,10 +23,11 @@ def list_goals(
     * ``saved_minor`` — natural balance of the goal account as of *today*.
     * ``months_remaining`` — months from *today* to ``target_date``, floored at
       0 (a past target is 0); ``None`` when ``target_date`` is null.
-    * ``today`` defaults to :func:`datetime.date.today`.
+    * ``today`` defaults to :func:`core.periods.today_local` — the user's
+      calendar date, the same clock every user-day default uses.
     """
     if today is None:
-        today = datetime.date.today().isoformat()
+        today = periods.today_local()
 
     rows = q(
         conn,
@@ -110,11 +113,23 @@ def create(
 
 
 def update(conn: sqlite3.Connection, goal_id: int, **fields) -> None:
-    """Update a goal's columns. Only non-None fields are applied."""
+    """Update a goal's columns.
+
+    An explicit null for a NOT NULL field (``name``, ``account_id``,
+    ``target_minor``) is rejected with ``bad_goal`` — the route forwards
+    ``exclude_unset`` fields, so ``{"name": null}`` would otherwise become
+    ``UPDATE goal SET name = NULL`` and a 500.  ``target_date`` stays
+    nullable (clearing a date is legitimate); ``status`` keeps its own
+    validation.
+    """
     allowed = ("account_id", "name", "target_minor", "monthly_planned_minor",
                "target_date", "status")
     for key in fields:
         if key not in allowed:
+            raise ValidationError("bad_goal")
+
+    for key in ("name", "account_id", "target_minor", "monthly_planned_minor"):
+        if key in fields and fields[key] is None:
             raise ValidationError("bad_goal")
 
     if "status" in fields:

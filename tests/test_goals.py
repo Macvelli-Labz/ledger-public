@@ -1,6 +1,7 @@
 """Tests for modules/goals — goal card enrichment.
 
-3 tests: saved_minor, months_remaining edge cases, target_date echoing.
+4 tests: saved_minor, months_remaining edge cases (including the wired
+``today`` param), target_date echoing.
 """
 from __future__ import annotations
 
@@ -65,7 +66,10 @@ class TestGoals(unittest.TestCase):
             "to_account_id": account_id,
         })
 
-        resp = self.client.get("/api/plan/goals")
+        resp = self.client.get(
+            "/api/plan/goals",
+            params={"today": "2026-11-03"},
+        )
         self.assertEqual(resp.status_code, 200)
         items = resp.json()["items"]
         self.assertEqual(len(items), 1)
@@ -75,6 +79,21 @@ class TestGoals(unittest.TestCase):
         self.assertEqual(goal["target_date"], "2027-06-30")
         self.assertEqual(goal["saved_minor"], 50000)
         self.assertEqual(goal["months_remaining"], 7)
+
+    # ------------------------------------------------------------------
+    def test_goal_months_remaining_follows_today_param(self):
+        """Same goal (target_date='2027-06-30'), today='2026-05-15'
+        → months_remaining == 13. Proves the today param is wired."""
+        account_id = self._seed_asset()
+        self._create_goal(account_id, target_date="2027-06-30")
+
+        resp = self.client.get(
+            "/api/plan/goals",
+            params={"today": "2026-05-15"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        goal = resp.json()["items"][0]
+        self.assertEqual(goal["months_remaining"], 13)
 
     # ------------------------------------------------------------------
     def test_months_remaining_zero_when_past(self):

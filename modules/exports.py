@@ -53,8 +53,6 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("account_id", "int"),
         ("as_of_date", "text"),
         ("actual_balance", "money"),
-        ("ledger_balance", "money"),
-        ("difference", "money"),
         ("adjustment_entry_id", "int"),
         ("note", "text"),
         ("created_at", "text"),
@@ -85,8 +83,7 @@ _QUERIES = {
     ),
     "snapshots": (
         "SELECT id, account_id, as_of_date, actual_balance_minor,"
-        " ledger_balance_minor, difference_minor, adjustment_entry_id, note,"
-        " created_at"
+        " adjustment_entry_id, note, created_at"
         " FROM balance_snapshot ORDER BY as_of_date, id"
     ),
     "budget": (
@@ -103,8 +100,6 @@ _SOURCES = {
     },
     "snapshots": {
         "actual_balance": "actual_balance_minor",
-        "ledger_balance": "ledger_balance_minor",
-        "difference": "difference_minor",
     },
     "budget": {
         "planned": "planned_minor",

@@ -66,8 +66,8 @@ def list_transactions_route(
     from_: str | None = Query(None, alias="from"),
     to: str | None = None,
     account_id: int | None = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     conn=Depends(get_conn),
 ) -> TransactionListOut:
     items = transactions.list_entries(
@@ -121,6 +121,7 @@ def replace_transaction_route(
         body.entry_date,
         body.description,
         body.amount_minor,
+        reason=body.reason,
         from_account_id=body.from_account_id,
         to_account_id=body.to_account_id,
         category_account_id=body.category_account_id,

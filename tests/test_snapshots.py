@@ -1,4 +1,4 @@
-"""Tests for modules/snapshots.py — 12 tests.
+"""Tests for modules/snapshots.py — 14 tests.
 
 Seeded accounts: 1000 (asset, bank), 2000 (liability, card), 5100 (expense),
 3010 = resolve('unreconciled').  The adjustment tests assert the actual
@@ -12,7 +12,7 @@ import shutil
 import tempfile
 import unittest
 
-from core.db import connect, q1
+from core.db import connect, q, q1
 from core.errors import ConflictError, ValidationError
 from core.ledger import entry_lines, natural_balance
 from modules.accounts import resolve
@@ -243,6 +243,48 @@ class TestSnapshots(unittest.TestCase):
         self.assertIsNone(row["as_of_date"])
         self.assertIsNone(row["days_since"])
         self.assertTrue(row["stale"])
+
+    # ------------------------------------------------------------------
+    # the difference is derived at read time, never stored (migration 0002)
+    # ------------------------------------------------------------------
+
+    def test_difference_is_derived_not_stored(self):
+        """The row carries facts only; status() still derives the difference."""
+        self._opening_asset(100000)
+        rec = record(self.conn, self.asset_id, "2026-11-02", 120000,
+                     adjust=True)
+        self.assertIsNotNone(rec["adjustment_entry_id"])
+        cols = {
+            r["name"]
+            for r in q(self.conn, "PRAGMA table_info(balance_snapshot)")
+        }
+        self.assertNotIn("ledger_balance_minor", cols)
+        self.assertNotIn("difference_minor", cols)
+        # The adjustment closed the gap, so the derived difference is zero.
+        row = self._status_row("2026-11-02", self.asset_id)
+        self.assertEqual(row["difference_minor"], 0)
+
+    def test_difference_tracks_later_backdated_entry(self):
+        """A posting dated on/before the snapshot date moves the derived
+        difference — the old stored column could never do that."""
+        self._opening_asset(100000)
+        record(self.conn, self.asset_id, "2026-11-05", 120000, adjust=False)
+        row = self._status_row("2026-11-05", self.asset_id)
+        self.assertEqual(row["difference_minor"], 20000)
+
+        # Posted after the snapshot, but dated on/before it.
+        create(
+            self.conn,
+            "expense",
+            "2026-11-04",
+            "Backdated groceries",
+            15000,
+            from_account_id=self.asset_id,
+            category_account_id=self.groceries_id,
+        )
+
+        row = self._status_row("2026-11-05", self.asset_id)
+        self.assertEqual(row["difference_minor"], 35000)
 
 
 if __name__ == "__main__":

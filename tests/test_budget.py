@@ -1,4 +1,4 @@
-"""Tests for modules/budget.py — 9 tests.
+"""Tests for modules/budget.py — 10 tests.
 
 Shared fixture (built in setUp, all through modules.transactions.create):
     expense  5000 from 1000, category 5100        2026-10-05
@@ -12,7 +12,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 
-from core.db import connect, q1
+from core.db import connect, execute, q1
 from core.errors import ValidationError
 from core.money import mul_div
 from modules.budget import copy_plan, get_plan, plan_vs_actual, set_plan
@@ -83,6 +83,31 @@ class TestBudget(unittest.TestCase):
             p="2026-10", a=self.a5100,
         )
         self.assertEqual(int(row["planned_minor"]), 20000)
+
+    def test_set_plan_zero_deletes_row(self):
+        """set_plan with planned_minor=0 deletes the (period, account) row:
+        get_plan no longer contains it, the other categories survive (the
+        SPA saves one row at a time), and the period's planned total drops
+        accordingly."""
+        set_plan(self.conn, "2026-10", [
+            {"account_id": self.a5100, "planned_minor": 50000},
+        ])
+        set_plan(self.conn, "2026-10", [
+            {"account_id": self.a5110, "planned_minor": 30000},
+        ])
+        before = plan_vs_actual(self.conn, "2026-10", today="2026-10-15")
+        self.assertEqual(before["totals"]["planned_minor"], 80000)
+
+        # Clear 5100 the SPA's way: one row at a time, zero means delete
+        set_plan(self.conn, "2026-10", [
+            {"account_id": self.a5100, "planned_minor": 0},
+        ])
+        ids = {r["account_id"] for r in get_plan(self.conn, "2026-10")}
+        self.assertNotIn(self.a5100, ids)
+        self.assertIn(self.a5110, ids)
+
+        after = plan_vs_actual(self.conn, "2026-10", today="2026-10-15")
+        self.assertEqual(after["totals"]["planned_minor"], 30000)
 
     # ------------------------------------------------------------------
     # get_plan
@@ -174,10 +199,18 @@ class TestBudget(unittest.TestCase):
 
     def test_plan_zero_planned_no_division_error(self):
         """planned_minor=0 with some actual spend → pct_used_bp == 0,
-        no exception, variance_minor is negative."""
-        set_plan(self.conn, "2026-10", [
-            {"account_id": self.a5100, "planned_minor": 0},
-        ])
+        no exception, variance_minor is negative.
+
+        Since P26 set_plan treats 0 as 'delete the row', the zero-plan
+        state is seeded directly here — the legacy-row case the guard in
+        plan_vs_actual still has to survive.
+        """
+        execute(
+            self.conn,
+            "INSERT INTO budget (period, account_id, planned_minor)"
+            " VALUES (:p, :a, 0)",
+            p="2026-10", a=self.a5100,
+        )
         result = plan_vs_actual(self.conn, "2026-10", today="2026-10-15")
         row = result["rows"][0]
         self.assertEqual(row["pct_used_bp"], 0)

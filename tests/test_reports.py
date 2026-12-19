@@ -21,7 +21,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.db import connect, q1
+from core.db import connect, execute, q1
 from modules.reports import (
     account_balances,
     cashflow,
@@ -41,6 +41,18 @@ class TestReports(unittest.TestCase):
         row = q1(self.conn, "SELECT id FROM account WHERE code = :c", c=code)
         assert row is not None, f"seed account {code} missing"
         return int(row["id"])
+
+    def _archive_direct(self, code: str) -> None:
+        """Flip a seed account's archived flag with raw SQL.
+
+        archive() is deliberately not used — its liquid guard is not what
+        these tests are about. post() refuses archived accounts, so any
+        posting under test must exist before the flag flips.
+        """
+        cur = execute(self.conn,
+                      "UPDATE account SET archived = 1 WHERE code = :c",
+                      c=code)
+        assert cur.rowcount == 1, f"seed account {code} not found"
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -187,6 +199,22 @@ class TestReports(unittest.TestCase):
         self.assertIsNone(other["actual_minor"])
         self.assertIsNone(other["difference_minor"])
 
+    def test_account_balances_rows_carry_resolve_key(self):
+        """Review 2026-11-09 §7: the dashboard matches the unreconciled
+        account by resolve_key, never by a hardcoded code — every row must
+        carry it, and an ordinary account carries None."""
+        rows = account_balances(self.conn, "2026-10-31")
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertIn("resolve_key", r,
+                          f"row for account {r['account_id']} lacks resolve_key")
+        unrecon = [r for r in rows if r["resolve_key"] == "unreconciled"]
+        self.assertEqual(len(unrecon), 1,
+                         "exactly one account must resolve to 'unreconciled'")
+        self.assertEqual(unrecon[0]["resolve_key"], "unreconciled")
+        bank = [r for r in rows if r["account_id"] == self.a1000][0]
+        self.assertIsNone(bank["resolve_key"])
+
     # -- trend -------------------------------------------------------------
 
     def test_net_worth_trend_month_ends(self):
@@ -234,6 +262,64 @@ class TestReports(unittest.TestCase):
         bank = by_id[self.a1000]
         self.assertEqual(bank["normal_side"], "debit")
         self.assertEqual(bank["balance_minor"], 1237550)
+
+    # -- archived accounts must still be reported (review 2026-11-09 §1) ----
+
+    def test_trial_balance_foots_with_archived_accounts(self):
+        """Archiving an account with postings must not erase its money:
+        the trial balance still foots and the vehicle's row survives."""
+        self.a1300 = self._id("1300")  # Vehicle, non-liquid
+        create(self.conn, "opening", "2026-10-01", "Opening vehicle", 8000000,
+               to_account_id=self.a1300)
+        create(self.conn, "opening", "2026-10-01", "Opening bank top-up",
+               1000000, to_account_id=self.a1000)
+        self._archive_direct("1300")  # Vehicle — carries postings
+        self._archive_direct("1200")  # Property — carries none
+
+        rows = trial_balance(self.conn, "2026-10-31")
+        by_code = {r["code"]: r for r in rows}
+        total_dr = sum(r["dr_minor"] for r in rows)
+        total_cr = sum(r["cr_minor"] for r in rows)
+        self.assertGreater(total_dr, 0)
+        self.assertEqual(total_dr, total_cr)  # still foots
+        self.assertIn("1300", by_code,
+                      "archived vehicle vanished from the trial balance")
+        vehicle = by_code["1300"]
+        self.assertEqual(vehicle["dr_minor"], 8000000)
+        self.assertEqual(vehicle["balance_minor"], 8000000)
+        # An archived account with no postings contributes nothing.
+        self.assertNotIn("1200", by_code)
+
+    def test_net_worth_ignores_archived_flag(self):
+        """Same setup; flipping the archived flag must not move net worth."""
+        self.a1300 = self._id("1300")
+        create(self.conn, "opening", "2026-10-01", "Opening vehicle", 8000000,
+               to_account_id=self.a1300)
+        create(self.conn, "opening", "2026-10-01", "Opening bank top-up",
+               1000000, to_account_id=self.a1000)
+
+        before = net_worth(self.conn, "2026-10-31")
+        self._archive_direct("1300")
+        after = net_worth(self.conn, "2026-10-31")
+
+        self.assertEqual(before, after)
+        # And the figure is the right one: the shared fixture's 1,287,550 /
+        # 1,162,550 plus the vehicle 80,000.00 and the extra bank 10,000.00.
+        self.assertEqual(after["assets_minor"], 1287550 + 8000000 + 1000000)
+        self.assertEqual(after["net_minor"], 1162550 + 8000000 + 1000000)
+
+    def test_spending_by_category_includes_archived_category(self):
+        """A category you stop using is still a category you spent in."""
+        create(self.conn, "expense", "2026-10-20", "Market week", 20000,
+               from_account_id=self.a1000, category_account_id=self.a5100)
+        self._archive_direct("5100")
+
+        rows = spending_by_category(self.conn, "2026-10-01", "2026-10-31")
+        by_code = {r["code"]: r for r in rows}
+        self.assertIn("5100", by_code)
+        # The fixture's 124.50 plus the 200.00 posted here, both in October.
+        self.assertEqual(by_code["5100"]["spent_minor"], 12450 + 20000)
+        self.assertEqual(sum(r["share_bp"] for r in rows), 10000)
 
 
 if __name__ == "__main__":

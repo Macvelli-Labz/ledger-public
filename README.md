@@ -75,7 +75,7 @@ line twice prints `already_posted` and posts nothing.
 
 ```
 core/     mechanics: db, money, periods, errors, ledger
-modules/  rules: accounts, transactions, snapshots, reports, budget, recurring, planner
+modules/  rules: accounts, transactions, snapshots, reports, budget, recurring, planner, goals, exports
 api/      thin routers + pydantic schemas + deps
 app/      create_app() + app/static SPA (vanilla JS, no build step)
 db/       migrations/ (forward-only SQL) + seed/

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime
 
+from core import periods
 from core.db import q
 from core.ledger import balances, normal_side
 from core.money import allocate
@@ -34,12 +35,12 @@ def _natural(account_type: str, signed_minor: int) -> int:
     return signed_minor
 
 
-def _non_archived_accounts(conn) -> list:
-    """All non-archived accounts, in presentation order."""
+def _all_accounts(conn) -> list:
+    """Every account, archived included — reporting must never lose a posting."""
     return q(
         conn,
-        "SELECT id, code, name, type, subtype, is_liquid, essential"
-        " FROM account WHERE archived = 0"
+        "SELECT id, code, name, type, subtype, is_liquid, essential, resolve_key"
+        " FROM account"
         " ORDER BY type, sort_order, id",
     )
 
@@ -87,7 +88,7 @@ def net_worth(conn, as_of: str) -> dict:
     are positive; a liability owed is positive.
     """
     validate_date(as_of)
-    accs = _non_archived_accounts(conn)
+    accs = _all_accounts(conn)
     bals = balances(conn, as_of)
     by_type = {t: 0 for t in _TYPES}
     for acc in accs:
@@ -139,7 +140,7 @@ def spending_by_category(conn, date_from: str, date_to: str) -> list[dict]:
     validate_date(date_from)
     validate_date(date_to)
     windowed = _windowed_signed(conn, date_from, date_to)
-    accs = _non_archived_accounts(conn)
+    accs = _all_accounts(conn)
     entries: list[tuple[dict, int]] = []
     for acc in accs:
         if acc["type"] != "expense":
@@ -175,7 +176,7 @@ def income_vs_expense(conn, date_from: str, date_to: str) -> dict:
     windowed = _windowed_signed(conn, date_from, date_to)
     income = 0
     expense = 0
-    for acc in _non_archived_accounts(conn):
+    for acc in _all_accounts(conn):
         signed = windowed.get(int(acc["id"]), 0)
         if acc["type"] == "income":
             income += _natural("income", signed)
@@ -204,7 +205,7 @@ def cashflow(conn, date_from: str, date_to: str) -> list[dict]:
     opening = balances(conn, _prev_day(date_from))
     gross = _windowed_gross(conn, date_from, date_to)
     rows: list[dict] = []
-    for acc in _non_archived_accounts(conn):
+    for acc in _all_accounts(conn):
         is_liquid_asset = acc["type"] == "asset" and int(acc["is_liquid"]) == 1
         is_card = acc["type"] == "liability" and acc["subtype"] == "card"
         if not (is_liquid_asset or is_card):
@@ -232,18 +233,22 @@ def account_balances(conn, as_of: str | None = None) -> list[dict]:
     """One row per non-archived account: natural ledger balance plus its latest snapshot.
 
     ``balance_minor`` is in the account's natural direction. ``actual_minor``
-    and ``difference_minor`` come from the account's most recent snapshot on or
-    before ``as_of`` (``None`` when it has never been recorded). This is the
-    only function in the module that reads ``balance_snapshot``.
+    comes from the account's most recent snapshot on or before ``as_of``
+    (``None`` when it has never been recorded); ``difference_minor`` is
+    derived here as ``actual_minor - balance_minor`` — never stored.
+    ``resolve_key`` is the account's stable resolution key
+    (``opening`` / ``unreconciled`` / ``uncategorised``, or ``None``), so the
+    UI never has to match a special account by its code. This is the only
+    function in the module that reads ``balance_snapshot``.
     """
     if as_of is not None:
         validate_date(as_of)
-    ref = datetime.date.fromisoformat(as_of or datetime.date.today().isoformat())
+    ref = datetime.date.fromisoformat(as_of or periods.today_local())
     bals = balances(conn, as_of)
     if as_of is None:
         snap_rows = q(
             conn,
-            "SELECT account_id, actual_balance_minor, difference_minor, as_of_date,"
+            "SELECT account_id, actual_balance_minor, as_of_date,"
             "       adjustment_entry_id"
             " FROM balance_snapshot bs"
             " WHERE bs.as_of_date = (SELECT MAX(as_of_date) FROM balance_snapshot"
@@ -252,7 +257,7 @@ def account_balances(conn, as_of: str | None = None) -> list[dict]:
     else:
         snap_rows = q(
             conn,
-            "SELECT account_id, actual_balance_minor, difference_minor, as_of_date,"
+            "SELECT account_id, actual_balance_minor, as_of_date,"
             "       adjustment_entry_id"
             " FROM balance_snapshot bs"
             " WHERE bs.as_of_date = (SELECT MAX(as_of_date) FROM balance_snapshot"
@@ -263,19 +268,19 @@ def account_balances(conn, as_of: str | None = None) -> list[dict]:
     snaps = {
         int(r["account_id"]): (
             int(r["actual_balance_minor"]),
-            int(r["difference_minor"]),
             r["as_of_date"],
             r["adjustment_entry_id"] is not None,
         )
         for r in snap_rows
     }
     rows: list[dict] = []
-    for acc in _non_archived_accounts(conn):
+    for acc in _all_accounts(conn):
         aid = int(acc["id"])
         snap = snaps.get(aid)
+        balance_minor = _natural(acc["type"], bals.get(aid, 0))
         days_since = None
         if snap is not None:
-            days_since = (ref - datetime.date.fromisoformat(snap[2])).days
+            days_since = (ref - datetime.date.fromisoformat(snap[1])).days
         rows.append(
             {
                 "account_id": aid,
@@ -283,13 +288,14 @@ def account_balances(conn, as_of: str | None = None) -> list[dict]:
                 "name": acc["name"],
                 "type": acc["type"],
                 "subtype": acc["subtype"],
+                "resolve_key": acc["resolve_key"],
                 "normal_side": normal_side(acc["type"]),
                 "is_liquid": bool(int(acc["is_liquid"])),
-                "balance_minor": _natural(acc["type"], bals.get(aid, 0)),
+                "balance_minor": balance_minor,
                 "actual_minor": snap[0] if snap else None,
-                "difference_minor": snap[1] if snap else None,
-                "snapshot_date": snap[2] if snap else None,
-                "adjusted": snap[3] if snap else False,
+                "difference_minor": (snap[0] - balance_minor) if snap else None,
+                "snapshot_date": snap[1] if snap else None,
+                "adjusted": snap[2] if snap else False,
                 "days_since": days_since,
                 "stale": days_since is None or days_since > 31,
             }
@@ -316,7 +322,7 @@ def trial_balance(conn, as_of: str) -> list[dict]:
         d=as_of,
     )
     gross = {int(r["aid"]): (int(r["dr"]), int(r["cr"])) for r in rows}
-    accounts = {int(a["id"]): a for a in _non_archived_accounts(conn)}
+    accounts = {int(a["id"]): a for a in _all_accounts(conn)}
     out: list[dict] = []
     for aid, (dr, cr) in sorted(gross.items()):
         acc = accounts.get(aid)

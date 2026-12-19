@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import sqlite3
 
+from core import periods
 from core.db import cursor_id, execute, q, q1, tx
 from core.errors import ConflictError, ValidationError
 from core.ledger import Entry, Line, natural_balance, normal_side, post
@@ -32,8 +33,9 @@ def record(
     """Record one balance observation for an asset or liability account.
 
     All writes run inside a single ``tx()`` opened here.  ``post`` shares the
-    same connection and opens no transaction of its own.  Returns a dict of
-    the stored snapshot row, all money as ``int``.
+    same connection and opens no transaction of its own.  Returns a dict with
+    the stored facts plus the ledger figure and difference computed at record
+    time — the derived values are computed, never persisted.  All money ``int``.
     """
     with tx(conn):
         return _record_in_tx(
@@ -99,7 +101,7 @@ def _record_in_tx(
     if adjust and difference != 0:
         adjustment_entry_id = _post_adjustment(conn, acc, as_of_date, difference)
 
-    # Step 6 — store the observation.
+    # Step 6 — store the facts; the derived difference is never persisted.
     now = datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
@@ -108,15 +110,12 @@ def _record_in_tx(
         (
             "INSERT INTO balance_snapshot"
             "  (account_id, as_of_date, actual_balance_minor,"
-            "   ledger_balance_minor, difference_minor,"
             "   adjustment_entry_id, note, created_at)"
-            " VALUES (:aid, :date, :actual, :ledger, :diff, :adj, :note, :now)"
+            " VALUES (:aid, :date, :actual, :adj, :note, :now)"
         ),
         aid=account_id,
         date=as_of_date,
         actual=actual_minor,
-        ledger=ledger_before,
-        diff=difference,
         adj=adjustment_entry_id,
         note=note,
         now=now,
@@ -188,13 +187,12 @@ def status(
 ) -> list[dict]:
     """Latest snapshot per non-archived asset/liability account.
 
-    ``ledger_minor`` is recomputed on every call — never stored.  Ordered
-    by ``type, code``.  ``as_of`` defaults to today (UTC).
+    ``ledger_minor`` and ``difference_minor`` are derived on every call —
+    never stored.  Ordered by ``type, code``.  ``as_of`` defaults to today
+    in the user's local timezone (:func:`core.periods.today_local`).
     """
     if as_of is None:
-        as_of = datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%d"
-        )
+        as_of = periods.today_local()
     validate_date(as_of)
     ref = datetime.date.fromisoformat(as_of)
 
@@ -211,13 +209,14 @@ def status(
     for acc in accounts:
         acc_id = int(acc["id"])
         snap = latest(conn, acc_id)
+        ledger_minor = natural_balance(conn, acc_id, as_of)
         actual_minor: int | None = None
         difference_minor: int | None = None
         snap_date: str | None = None
         days_since: int | None = None
         if snap is not None:
             actual_minor = int(snap["actual_balance_minor"])
-            difference_minor = int(snap["difference_minor"])
+            difference_minor = actual_minor - ledger_minor
             snap_date = snap["as_of_date"]
             days_since = (
                 ref - datetime.date.fromisoformat(snap["as_of_date"])
@@ -230,7 +229,7 @@ def status(
                 "subtype": acc["subtype"],
                 "type": acc["type"],
                 "normal_side": normal_side(acc["type"]),
-                "ledger_minor": natural_balance(conn, acc_id, as_of),
+                "ledger_minor": ledger_minor,
                 "actual_minor": actual_minor,
                 "difference_minor": difference_minor,
                 "as_of_date": snap_date,

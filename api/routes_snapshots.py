@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 
 from api.deps import get_conn
 from api.schemas import SnapshotCreate
+from core.ledger import natural_balance
 from modules import snapshots
 
 router = APIRouter(prefix="/snapshots", tags=["snapshots"])
@@ -27,7 +28,14 @@ def snapshot_latest_route(
     row = snapshots.latest(conn, account_id)
     if row is None:
         return {"snapshot": None}
-    return {"snapshot": dict(row)}
+    snapshot = dict(row)
+    # The stored row is facts only; the difference is derived at read time so
+    # the documented response shape survives the facts-only schema.
+    snapshot["difference_minor"] = (
+        int(snapshot["actual_balance_minor"])
+        - natural_balance(conn, account_id, snapshot["as_of_date"])
+    )
+    return {"snapshot": snapshot}
 
 
 @router.post("", status_code=201, response_model=dict)

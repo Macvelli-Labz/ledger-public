@@ -164,9 +164,11 @@ class TestEntryCommands(EntryCase):
         c = self.conn()
         try:
             row = self.one(c, "SELECT * FROM balance_snapshot")
-            self.assertEqual(0, int(row["ledger_balance_minor"]))
             self.assertEqual(1248000, int(row["actual_balance_minor"]))
-            self.assertEqual(1248000, int(row["difference_minor"]))
+            # Facts only: the ledger figure and the difference are printed
+            # from the record() result, but never stored (migration 0002).
+            self.assertNotIn("ledger_balance_minor", row.keys())
+            self.assertNotIn("difference_minor", row.keys())
         finally:
             c.close()
 

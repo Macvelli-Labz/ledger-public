@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from core import periods
 from core.db import execute, q, tx
 from core.errors import ValidationError
 from core.money import mul_div
@@ -17,7 +18,13 @@ from modules.reports import spending_by_category
 
 
 def set_plan(conn: sqlite3.Connection, period: str, rows: list[dict]) -> int:
-    """Upsert budget plan rows.  Returns the number of rows in *rows*."""
+    """Upsert budget plan rows; ``planned_minor == 0`` deletes the row.
+
+    Returns the number of rows in *rows*. A zero row counts as written: it
+    clears the category, leaving no dead row counting towards planned
+    totals. The SPA saves one row at a time, so a delete-then-insert
+    replacement would wipe the other categories — hence per-row delete.
+    """
     days_in_month(period)  # validates period format
 
     for row in rows:
@@ -37,6 +44,15 @@ def set_plan(conn: sqlite3.Connection, period: str, rows: list[dict]) -> int:
     if rows:
         with tx(conn):
             for row in rows:
+                if row["planned_minor"] == 0:
+                    execute(
+                        conn,
+                        "DELETE FROM budget"
+                        " WHERE period = :p AND account_id = :a",
+                        p=period,
+                        a=row["account_id"],
+                    )
+                    continue
                 execute(
                     conn,
                     (
@@ -120,9 +136,7 @@ def plan_vs_actual(
 ) -> dict:
     """Plan-vs-actual for *period* derived from the journal on every call."""
     if today is None:
-        from datetime import date, timezone
-
-        today = date.today().isoformat()
+        today = periods.today_local()
 
     days_in = days_in_month(period)
     days_el = days_elapsed(period, today)

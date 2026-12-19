@@ -77,7 +77,11 @@ def migrate(
         path_obj = Path(path_str)
         text = path_obj.read_text(encoding="utf-8")
 
-        # executescript — DDL only, no semi-colon splitting needed.
+        # executescript() implicitly commits before running the script, so
+        # the schema_migration insert below cannot share an explicit tx()
+        # with it. Safe because every DDL here is IF NOT EXISTS: if the
+        # process dies between the script and the insert, a rerun
+        # re-applies the DDL harmlessly.
         conn.executescript(text)
 
         # Record in schema_migration (outside tx, per spec).

@@ -11,8 +11,8 @@ Dependency direction: ``modules/planner`` -> ``modules/reports``,
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
 
+from core import periods
 from core.db import q
 from core.errors import ValidationError
 from core.ledger import balances, natural_balance, normal_side
@@ -27,8 +27,12 @@ from modules.reports import income_vs_expense, net_worth
 # ---------------------------------------------------------------------------
 
 def _today() -> str:
-    """Today's UTC date as ``'YYYY-MM-DD'``."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    """Today's date in the user's local timezone — the shared clock.
+
+    Delegates to :func:`core.periods.today_local` so every user-day default
+    in the app resolves through one function a test can pin.
+    """
+    return periods.today_local()
 
 
 def _avg_last_three_months(conn: sqlite3.Connection, period: str,

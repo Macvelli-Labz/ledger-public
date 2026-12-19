@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 
 from api.deps import get_conn
+from core import periods
 from modules import reports
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -14,10 +15,8 @@ def net_worth_route(
     as_of: str | None = None,
     conn=Depends(get_conn),
 ) -> dict:
-    from datetime import date, timezone
-
     if as_of is None:
-        as_of = date.today().isoformat()
+        as_of = periods.today_local()
     return reports.net_worth(conn, as_of)
 
 
@@ -53,10 +52,8 @@ def trial_balance_route(
     as_of: str | None = None,
     conn=Depends(get_conn),
 ) -> list[dict]:
-    from datetime import date
-
     if as_of is None:
-        as_of = date.today().isoformat()
+        as_of = periods.today_local()
     return reports.trial_balance(conn, as_of)
 
 

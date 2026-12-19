@@ -1,8 +1,6 @@
 """Plan, goals, recurring, integrity and dashboard routes."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
-
 from fastapi import APIRouter, Depends
 
 from api.deps import get_conn
@@ -14,8 +12,10 @@ from api.schemas import (
     RecurringCreate,
     SetPlanBody,
 )
+from core import periods
 from core.periods import month_range, period_of
 from modules import budget, goals, planner, recurring, reports
+from tools import integrity as integrity_tool
 
 router = APIRouter(prefix="/plan", tags=["plan"])
 
@@ -41,8 +41,11 @@ def forecast_route(
 # ---- Goals ----
 
 @router.get("/goals", response_model=dict)
-def list_goals_route(conn=Depends(get_conn)) -> dict:
-    return {"items": goals.list_goals(conn)}
+def list_goals_route(
+    today: str | None = None,
+    conn=Depends(get_conn),
+) -> dict:
+    return {"items": goals.list_goals(conn, today=today)}
 
 
 @router.post("/goals", status_code=201, response_model=dict)
@@ -96,7 +99,7 @@ def post_due_route(
 ) -> dict:
     today_day = body.today_day
     if today_day is None:
-        today_day = datetime.now(timezone.utc).day
+        today_day = int(periods.today_local()[8:10])
     results = recurring.post_due(conn, body.period, today_day)
     already = sum(1 for r in results if r["already_posted"])
     return {"posted": results, "already": already}
@@ -106,26 +109,10 @@ def post_due_route(
 
 @router.get("/integrity", response_model=dict)
 def integrity_route(conn=Depends(get_conn)) -> dict:
-    today = date.today().isoformat()
-    tb = reports.trial_balance(conn, today)
-    total_dr = sum(r["dr_minor"] for r in tb)
-    total_cr = sum(r["cr_minor"] for r in tb)
-    ok = total_dr == total_cr
-    return {
-        "ok": ok,
-        "checks": [
-            {
-                "name": "trial_balance",
-                "ok": ok,
-                "detail": {
-                    "date": today,
-                    "total_dr_minor": total_dr,
-                    "total_cr_minor": total_cr,
-                    "balanced": ok,
-                },
-            }
-        ],
-    }
+    # One definition of "correct": delegate to the real checker. A bespoke
+    # trial balance here could report ok while tools/integrity.py is red.
+    checks = integrity_tool.check_all(conn)
+    return {"ok": all(c["ok"] for c in checks), "checks": checks}
 
 
 # ---- Dashboard (top level, not under /plan) ----
@@ -139,7 +126,7 @@ def dashboard_route(
     conn=Depends(get_conn),
 ) -> dict:
     if as_of is None:
-        as_of = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        as_of = periods.today_local()
 
     period = period_of(as_of)
     date_from, date_to = month_range(period)

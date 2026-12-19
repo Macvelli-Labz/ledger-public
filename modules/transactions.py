@@ -236,15 +236,27 @@ def replace(
     entry_date: str,
     description: str,
     amount_minor: int,
+    reason: str = "replaced",
     **same,
 ) -> int:
     """Replace an entry: one ``tx()`` containing ``reverse`` then the repost.
 
-    ``source_key`` is ``'replace_' + entry_id`` (idempotent — re-running the same
-    replacement is a no-op).  Never nests a ``tx()``.  Returns the new entry id.
+    ``source_key`` is ``'replace_' + entry_id``.  The replacement key is
+    checked **first**, so a retry of an already-completed replacement returns
+    the existing replacement's id instead of raising — the operation is
+    idempotent.  ``reason`` is recorded on the reversal (``reverse()`` stores
+    it in each reversal line's memo).  Never nests a ``tx()``.  Returns the
+    replacement entry id — the existing one on a retry.
     """
     with tx(conn):
-        reverse(conn, entry_id, "replaced")
+        existing = q1(
+            conn,
+            "SELECT id FROM journal_entry WHERE source_key = :k",
+            k=f"replace_{entry_id}",
+        )
+        if existing is not None:
+            return int(existing["id"])  # already replaced — success
+        reverse(conn, entry_id, reason)
         return _create_in_tx(
             conn,
             kind,

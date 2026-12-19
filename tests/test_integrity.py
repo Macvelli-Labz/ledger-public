@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from core.db import connect
+from modules import reports
 from tools import backup as backup_tool
 from tools import integrity
 
@@ -118,21 +119,77 @@ class TestIntegrity(LedgerCase):
         self._seed_books()
         self.assertTrue(self._check("net_worth_identity")["ok"])
 
-        # Archive the bank account while it still holds postings. The report
-        # skips archived accounts, so its assets silently drop to zero while the
-        # postings are still on disk — money that vanished from the screen but
-        # not from the journal. Reclassifying an account would NOT do: the
-        # identity is algebraically invariant to a type change.
+        # Archive the bank account while it still holds postings. Since P22
+        # the reports see archived accounts, so the money stays on the screen:
+        # report and raw journal agree and the check remains green. (Before
+        # P22 this very archive dropped the bank from net worth and the check
+        # failed on the drift — the filter was the defect.)
         self.conn.execute("UPDATE account SET archived = 1 WHERE code = '1000'")
 
         identity = self._check("net_worth_identity")
-        self.assertFalse(identity["ok"])
-        self.assertNotEqual(0, identity["detail"]["report_vs_raw_drift_minor"])
-        # The journal itself is intact: this is a reporting drift, not a broken entry.
+        self.assertTrue(identity["ok"], identity)
+        self.assertEqual(0, identity["detail"]["report_vs_raw_drift_minor"])
+        # The account check lists the archived posting for visibility but no
+        # longer fails it: archiving hides an account from pickers, it does
+        # not erase its history (P22).  The check still fails on orphans —
+        # see test_integrity_detects_orphan_lines below.
+        acct_check = self._check("line_accounts")
+        self.assertTrue(acct_check["ok"], acct_check)
+        self.assertEqual(1, acct_check["detail"]["archived_with_postings_count"])
+
+        # The check's teeth remain: re-introduce the pre-P22 regression — a
+        # report that filters archived accounts out — and prove the checker
+        # still catches the drift such a filter causes. (Reclassifying an
+        # account would NOT create drift: the identity is algebraically
+        # invariant to a type change.)
+        real_accounts = reports._all_accounts
+        archived_ids = {int(r[0]) for r in self.conn.execute(
+            "SELECT id FROM account WHERE archived = 1")}
+
+        def _filtering(conn) -> list:
+            return [a for a in real_accounts(conn)
+                    if int(a["id"]) not in archived_ids]
+
+        setattr(reports, "_all_accounts", _filtering)
+        try:
+            drifted = self._check("net_worth_identity")
+        finally:
+            setattr(reports, "_all_accounts", real_accounts)
+        self.assertFalse(drifted["ok"])
+        self.assertNotEqual(0, drifted["detail"]["report_vs_raw_drift_minor"])
+
+        # The journal itself is intact throughout: a reporting question, not
+        # a broken entry.
         self.assertTrue(self._check("entries_balance")["ok"])
         self.assertTrue(self._check("journal_totals")["ok"])
-        # And the account check notices the archived account independently.
-        self.assertFalse(self._check("line_accounts")["ok"])
+
+    def test_integrity_detects_orphan_lines(self):
+        """A line whose account row is gone must fail check 4.
+
+        Foreign keys are ON in normal operation, so an orphan can only arrive
+        through a restore or bulk import that ran with enforcement off — the
+        case a belt-and-braces check exists for.
+        """
+        self._seed_books()
+        self.assertTrue(self._check("line_accounts")["ok"])
+        entry_id = int(self.conn.execute(
+            "SELECT id FROM journal_entry ORDER BY id LIMIT 1").fetchone()[0])
+        self.conn.execute("PRAGMA foreign_keys=OFF")
+        try:
+            self.conn.execute(
+                "INSERT INTO journal_line (entry_id, account_id,"
+                " debit_minor, credit_minor) VALUES (?, 999999, 1, 0)",
+                (entry_id,),
+            )
+            self.conn.commit()
+        finally:
+            self.conn.execute("PRAGMA foreign_keys=ON")
+
+        check = self._check("line_accounts")
+        self.assertFalse(check["ok"])
+        self.assertEqual(1, check["detail"]["orphan_count"])
+        self.assertEqual(999999,
+                         check["detail"]["orphan_lines"][0]["account_id"])
 
     def test_integrity_detects_tampered_snapshot(self):
         bank = self._acct("1000")
@@ -152,17 +209,75 @@ class TestIntegrity(LedgerCase):
         self.assertTrue(all(c["ok"] for c in baseline),
                         [c for c in baseline if not c["ok"]])
 
-        # Rewrite the stored difference. The check replays the journal while
-        # ignoring the adjustment entry, so the row can no longer reproduce
-        # itself — which is the whole point of recording both figures.
-        self.conn.execute("UPDATE balance_snapshot SET difference_minor = 12345")
+        # Rewrite the stored fact. The check replays the journal by entry id,
+        # so the row can no longer reproduce itself — which is the whole
+        # point of checking the stored facts against the journal.
+        self.conn.execute(
+            "UPDATE balance_snapshot"
+            " SET actual_balance_minor = actual_balance_minor + 12345"
+        )
 
         snap = self._check("snapshot_differences")
         self.assertFalse(snap["ok"])
         self.assertEqual(1, snap["detail"]["mismatch_count"])
         mismatch = snap["detail"]["mismatches"][0]
-        self.assertEqual(12345, mismatch["stored_difference_minor"])
-        self.assertEqual(100000, mismatch["recomputed_difference_minor"])
+        self.assertEqual(912345, mismatch["actual_balance_minor"])
+        self.assertEqual(900000, mismatch["replayed_ledger_minor"])
+        # The tamper touches one snapshot only: every other check still passes.
+        for c in integrity.check_all(self.conn):
+            if c["name"] != "snapshot_differences":
+                self.assertTrue(c["ok"], c)
+
+    def test_check_passes_after_adjustment_reversed(self):
+        """Reversing the adjustment does not fail check 6: the replay stops at
+        the adjustment entry's id, so later postings cannot unmake it."""
+        bank = self._acct("1000")
+        self._post("opening", 800000, to_account_id=bank)
+        r = self.client.post("/api/snapshots", json={
+            "account_id": bank,
+            "as_of_date": "2026-11-03",
+            "actual_minor": 900000,
+            "adjust": True,
+        })
+        self.assertIn(r.status_code, (200, 201), r.text)
+        adj_id = r.json()["adjustment_entry_id"]
+        self.assertIsNotNone(adj_id)
+        self.assertTrue(self._check("snapshot_differences")["ok"])
+
+        # The reversal is a later entry, so the id-bounded replay excludes it
+        # and the snapshot still reproduces the state the recorder saw.
+        rv = self.client.post(
+            "/api/transactions/%d/reverse" % adj_id,
+            json={"reason": "snapshot adjusted in error"},
+        )
+        self.assertEqual(200, rv.status_code, rv.text)
+        self.assertTrue(self._check("snapshot_differences")["ok"])
+
+    def test_check_fails_on_tampered_actual(self):
+        """actual_balance_minor is a stored fact; bumping it by 100 makes the
+        row irreproducible because the journal still says otherwise."""
+        bank = self._acct("1000")
+        self._post("opening", 800000, to_account_id=bank)
+        r = self.client.post("/api/snapshots", json={
+            "account_id": bank,
+            "as_of_date": "2026-11-03",
+            "actual_minor": 900000,
+            "adjust": True,
+        })
+        self.assertIn(r.status_code, (200, 201), r.text)
+        self.assertTrue(self._check("snapshot_differences")["ok"])
+
+        self.conn.execute(
+            "UPDATE balance_snapshot"
+            " SET actual_balance_minor = actual_balance_minor + 100"
+        )
+
+        snap = self._check("snapshot_differences")
+        self.assertFalse(snap["ok"])
+        self.assertEqual(1, snap["detail"]["mismatch_count"])
+        mismatch = snap["detail"]["mismatches"][0]
+        self.assertEqual(900100, mismatch["actual_balance_minor"])
+        self.assertEqual(900000, mismatch["replayed_ledger_minor"])
 
 
 class TestBackup(LedgerCase):

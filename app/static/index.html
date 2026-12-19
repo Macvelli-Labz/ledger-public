@@ -3,9 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#0b0d10" id="theme-color">
 <title>Ledger — Personal Finance</title>
-<link rel="stylesheet" href="/static/css/app.css?v=25">
+<script>
+  /* Apply the saved theme before the stylesheet paints, so a light theme
+     never flashes dark on load. Themes live in app.css + THEMES in app.js. */
+  try {
+    var savedTheme = localStorage.getItem('ledger.theme');
+    if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  } catch (e) { /* storage blocked: stay on the default theme */ }
+</script>
+<link rel="stylesheet" href="/static/css/app.css?v=26">
 </head>
 <body>
 
@@ -56,7 +64,7 @@
         <div class="lab">Net worth</div>
         <div class="val" id="side-nw">—</div>
         <svg id="side-spark" viewBox="0 0 200 34" preserveAspectRatio="none">
-          <path d="" fill="none" stroke="#8b7cf6" stroke-width="1.5"/>
+          <path d="" fill="none" stroke-width="1.5"/>
         </svg>
       </div>
       <div class="side-note">Every balance is recomputed from the journal on read.</div>
@@ -124,7 +132,7 @@
           </div>
           <div class="chart-holder" id="nw-chart"></div>
           <div class="chart-legend">
-            <span><i style="background:#8b7cf6"></i>Net worth</span>
+            <span><i style="background:var(--accent)"></i>Net worth</span>
             <span style="margin-left:auto;color:var(--muted)" id="chart-delta"></span>
           </div>
           <div class="stat-strip">
@@ -254,6 +262,11 @@
     <!-- ============ SETTINGS ============ -->
     <section id="settings-panel" class="panel" style="display:none">
       <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><div><div class="card-title">Appearance</div><div class="card-sub">Theme for this browser · saved on this device</div></div></div>
+        <div id="theme-picker" class="theme-picker"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
         <div class="card-head"><div><div class="card-title">About</div></div></div>
         <p class="muted">Personal double-entry ledger. Every amount is an integer number of sen and
           every entry balances; history is reversed, never edited or deleted.</p>
@@ -362,12 +375,12 @@
 
 <div id="toast" class="toast" style="display:none"></div>
 
-<script src="/static/js/api.js?v=25"></script>
-<script src="/static/js/dashboard.js?v=25"></script>
-<script src="/static/js/entry.js?v=25"></script>
-<script src="/static/js/ledger.js?v=25"></script>
-<script src="/static/js/plan.js?v=25"></script>
-<script src="/static/js/reports.js?v=25"></script>
-<script src="/static/js/app.js?v=25"></script>
+<script src="/static/js/api.js?v=26"></script>
+<script src="/static/js/dashboard.js?v=26"></script>
+<script src="/static/js/entry.js?v=26"></script>
+<script src="/static/js/ledger.js?v=26"></script>
+<script src="/static/js/plan.js?v=26"></script>
+<script src="/static/js/reports.js?v=26"></script>
+<script src="/static/js/app.js?v=26"></script>
 </body>
 </html>

@@ -251,7 +251,7 @@ function _fmtDisplay(minor) {
 }
 
 function _barColor(pct) {
-  if (pct >= 100) return '#e0554d';
-  if (pct >= 70) return '#e0a020';
-  return '#35c46a';
+  if (pct >= 100) return 'var(--bar-over)';
+  if (pct >= 70) return 'var(--bar-warn)';
+  return 'var(--bar-ok)';
 }

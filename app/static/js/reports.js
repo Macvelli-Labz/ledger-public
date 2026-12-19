@@ -48,6 +48,12 @@ function _repDoLoad() {
   _repIncomeVsExpense();
 }
 
+/* Re-fetch and redraw with the current range — used after a theme change so
+   the charts pick up the new tokens without touching the user's dates. */
+function repRefresh() {
+  if (_repFrom && _repTo) _repDoLoad();
+}
+
 /* ---- Net-worth trend ---- */
 
 function _repNetWorthTrend() {

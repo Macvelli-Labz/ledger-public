@@ -1,14 +1,14 @@
 /* Personal Finance — app shell
  *
  * Owns: sidebar / mobile tabs, panel switching, the entry drawer,
- * the month picker's open/close, page titles.
+ * the month picker's open/close, page titles, and the theme engine.
  *
  * Tabs stay `.tab[data-panel]` so ledger.js / entry.js can still click
  * them by name ("switch to the ledger after saving", "open the entry
  * form to replace a row").
  */
 
-/* global loadDashboard, initEntry, loadLedger, setEntryAccounts, setLedgerAccounts, planLoad, repLoad */
+/* global loadDashboard, initEntry, loadLedger, setEntryAccounts, setLedgerAccounts, planLoad, repLoad, repRefresh, cssVar */
 
 var VIEWS = {
   'dashboard-panel': { title: 'Overview' },
@@ -23,6 +23,7 @@ var appLedgerInit = false;
 var appPlanInit = false;
 var appRepInit = false;
 var appAccountsLoaded = false;
+var appPanel = 'dashboard-panel';   /* the panel on screen, for theme re-renders */
 
 /* ---------- drawer ---------- */
 function openEntryDrawer() {
@@ -43,6 +44,7 @@ function entryDrawerOpen() {
 
 /* ---------- panels ---------- */
 function appShowPanel(target) {
+  appPanel = target;
   var panels = document.querySelectorAll('.panel');
   panels.forEach(function (p) { p.style.display = 'none'; });
   var panel = document.getElementById(target);
@@ -160,6 +162,11 @@ document.addEventListener('DOMContentLoaded', function () {
     document.addEventListener('click', function () { monthMenu.classList.remove('open'); });
   }
 
+  /* theme: the inline <head> script already set data-theme; sync state + UI */
+  var savedTheme = 'console';
+  try { savedTheme = localStorage.getItem(THEME_KEY) || 'console'; } catch (e) { /* storage blocked */ }
+  applyTheme(savedTheme, { persist: false, rerender: false });
+
   /* open on the overview */
   var dashTab = document.querySelector('.tab[data-panel="dashboard-panel"]');
   if (dashTab) dashTab.click();
@@ -182,4 +189,72 @@ function appInitEntry() {
   if (appEntryInit) return;
   appEntryInit = true;
   appWithAccounts(function () { initEntry(); });
+}
+
+/* ---------- theme engine ----------
+ * Colours live in app.css: `:root` is Console and `html[data-theme="<id>"]`
+ * overrides tokens only. Adding a theme = one CSS block + one THEMES entry.
+ */
+var THEME_KEY = 'ledger.theme';
+var THEMES = [
+  { id: 'console', name: 'Console', note: 'Dark · violet accent',
+    swatch: ['#0b0d10', '#8b7cf6', '#5ddba5'] },
+  { id: 'clay', name: 'Clay', note: 'Warm paper · bronze accent',
+    swatch: ['#F7F7F1', '#916540', '#4F7A45'] }
+];
+var appTheme = 'console';
+
+function themeById(id) {
+  for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
+  return THEMES[0];
+}
+
+/* <meta name="theme-color"> follows the theme's page background. */
+function appSyncThemeColor() {
+  var meta = document.getElementById('theme-color');
+  var bg = cssVar('--bg');
+  if (meta && bg) meta.setAttribute('content', bg);
+}
+
+/* One button per THEMES entry: name + three swatches (bg / accent / pos). */
+function appRenderThemePicker() {
+  var box = document.getElementById('theme-picker');
+  if (!box) return;
+  var html = '';
+  THEMES.forEach(function (t) {
+    var on = t.id === appTheme;
+    html += '<button type="button" class="theme-opt' + (on ? ' on' : '') +
+      '" data-theme-id="' + t.id + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      '<span class="theme-sw">' +
+        t.swatch.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('') +
+      '</span>' +
+      '<span class="theme-meta"><span class="theme-name">' + t.name + '</span>' +
+      '<span class="theme-note">' + t.note + '</span></span>' +
+      '<span class="theme-check">' + (on ? '\u2713' : '') + '</span></button>';
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('.theme-opt').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyTheme(btn.getAttribute('data-theme-id'));
+    });
+  });
+}
+
+/* Redraw the charts of the panel on screen so they pick up the new tokens. */
+function appRerenderCharts() {
+  if (appPanel === 'dashboard-panel' && typeof loadDashboard === 'function') loadDashboard();
+  if (appPanel === 'reports-panel' && appRepInit && typeof repRefresh === 'function') repRefresh();
+}
+
+function applyTheme(id, opts) {
+  opts = opts || {};
+  var t = themeById(id);
+  appTheme = t.id;
+  document.documentElement.dataset.theme = t.id;
+  if (opts.persist !== false) {
+    try { localStorage.setItem(THEME_KEY, t.id); } catch (e) { /* storage blocked */ }
+  }
+  appSyncThemeColor();
+  appRenderThemePicker();
+  if (opts.rerender !== false) appRerenderCharts();
 }

@@ -8,7 +8,7 @@
  * with entry.js / ledger.js / plan.js / reports.js.
  */
 
-/* global get, post, fmtMinor, toast */
+/* global get, post, fmtMinor, toast, cssVar */
 
 var MONTH_NAMES = ['January','February','March','April','May','June',
                    'July','August','September','October','November','December'];
@@ -244,11 +244,15 @@ function dashRenderChart() {
   }
   var area = path + ' L' + x(n-1) + ',' + (H - padB) + ' L' + x(0) + ',' + (H - padB) + ' Z';
 
+  var accent = cssVar('--accent');
+  var dotFill = cssVar('--card');
+  var gridLine = cssVar('--chart-grid');
+
   var grid = '', labels = '';
   for (var t = 0; t <= 4; t++) {
     var yy = padT + t * (H - padT - padB) / 4;
     var val = hi - t * (hi - lo) / 4;
-    grid += '<line x1="' + padL + '" y1="' + yy + '" x2="' + W + '" y2="' + yy + '" stroke="#1c222c"/>';
+    grid += '<line x1="' + padL + '" y1="' + yy + '" x2="' + W + '" y2="' + yy + '" stroke="' + gridLine + '"/>';
     labels += '<text class="grid-label" x="0" y="' + (yy + 3) + '">' + dashShort(val) + '</text>';
   }
   pts.forEach(function (p, i) {
@@ -260,19 +264,19 @@ function dashRenderChart() {
   coords.forEach(function (c, i) {
     var last = i === n - 1;
     dots += '<g><circle cx="' + c[0] + '" cy="' + c[1] + '" r="' + (last ? 3.4 : 2.6) + '" fill="' +
-            (last ? '#8b7cf6' : '#141820') + '" stroke="#8b7cf6" stroke-width="1.4"/>' +
+            (last ? accent : dotFill) + '" stroke="' + accent + '" stroke-width="1.4"/>' +
             '<title>' + pts[i].full + ' \u00b7 RM ' + dashRm(pts[i].v * 100) + '</title></g>';
   });
 
   el.innerHTML =
     '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '">' +
       '<defs><linearGradient id="nwfill" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0%" stop-color="#8b7cf6" stop-opacity=".26"/>' +
-        '<stop offset="100%" stop-color="#8b7cf6" stop-opacity="0"/>' +
+        '<stop offset="0%" stop-color="' + accent + '" stop-opacity=".26"/>' +
+        '<stop offset="100%" stop-color="' + accent + '" stop-opacity="0"/>' +
       '</linearGradient></defs>' +
       grid +
       '<path d="' + area + '" fill="url(#nwfill)"/>' +
-      '<path d="' + path + '" fill="none" stroke="#8b7cf6" stroke-width="1.6"/>' +
+      '<path d="' + path + '" fill="none" stroke="' + accent + '" stroke-width="1.6"/>' +
       dots + labels +
     '</svg>';
 
@@ -305,12 +309,22 @@ function dashRenderChart() {
 }
 
 /* ---------- donut ---------- */
-var DASH_COLORS = ['#8b7cf6', '#6f86e8', '#4fa8c9', '#5ddba5', '#e0a94a', '#c98a6a', '#4a5262'];
+/* The series comes from the theme's --chart-1 … --chart-7 tokens. */
+function dashColors() {
+  var out = [], i, c;
+  for (i = 1; i <= 7; i++) {
+    c = cssVar('--chart-' + i);
+    if (c) out.push(c);
+  }
+  if (!out.length) out.push(cssVar('--accent'));
+  return out;
+}
 
 function dashRenderDonut(rows, totalMinor) {
   var box = document.getElementById('donut');
   var legend = document.getElementById('donut-legend');
   var note = document.getElementById('donut-note');
+  var colors = dashColors();
   var d = dashParse(dashAsOf);
   document.getElementById('donut-sub').textContent =
     MONTH_NAMES[d.m - 1] + ' ' + d.y + ' \u00b7 ' + dashRm(totalMinor);
@@ -334,7 +348,7 @@ function dashRenderDonut(rows, totalMinor) {
   var R = 68, C = 2 * Math.PI * R, off = 0, segs = '';
   top.forEach(function (r, i) {
     var len = r.v / sum * C;
-    segs += '<circle cx="85" cy="85" r="' + R + '" fill="none" stroke="' + DASH_COLORS[i % DASH_COLORS.length] +
+    segs += '<circle cx="85" cy="85" r="' + R + '" fill="none" stroke="' + colors[i % colors.length] +
       '" stroke-width="13" stroke-dasharray="' + Math.max(len - 2.5, 0) + ' ' + (C - Math.max(len - 2.5, 0)) +
       '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 85 85)">' +
       '<title>' + htmlEsc(r.name) + ' \u00b7 ' + dashRm(r.v) + '</title></circle>';
@@ -347,7 +361,7 @@ function dashRenderDonut(rows, totalMinor) {
 
   var lg = '';
   top.forEach(function (r, i) {
-    lg += '<div class="legend-row"><span class="sw" style="background:' + DASH_COLORS[i % DASH_COLORS.length] + '"></span>' +
+    lg += '<div class="legend-row"><span class="sw" style="background:' + colors[i % colors.length] + '"></span>' +
       '<span class="nm">' + htmlEsc(r.name) + '</span>' +
       '<span class="am">' + (r.v / sum * 100).toFixed(0) + '%</span></div>';
   });

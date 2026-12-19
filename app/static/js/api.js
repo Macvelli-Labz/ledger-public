@@ -73,6 +73,12 @@ function fmtMinor(minor) {
   return prefix + thousands + '.' + s;
 }
 
+/* Read a theme token off the document root, e.g. cssVar('--accent').
+   JS-drawn SVG colours use this so they follow the active theme. */
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
 function toast(message, kind) {
   var el = document.getElementById('toast');
   if (!el) return;

@@ -39,6 +39,7 @@ Run these from the repo root. Windows: `pf.bat <cmd>`; any platform:
 | "How am I doing?" / "give me a report" | `today`; dashboard at http://127.0.0.1:8002; API in §5 |
 | "Entry 42 was wrong / I posted it twice" | `reverse 42 -r "<reason>"`, then repost corrected |
 | "What did I spend on groceries this month?" | `list --from 2026-12-01 --to 2026-12-31` or the spending API |
+| "I got a new credit card from Maybank" | `POST /api/accounts` — see §3.1, then ask what is owed and post the opening |
 
 Rules that apply to every posting:
 
@@ -69,6 +70,32 @@ Address accounts by **code** (`1000`) or **resolve key** (`opening`,
 
 Spending on a credit card: `--from 2000` (the card), the category as usual.
 The app books the liability side for you — you never type both sides.
+
+### 3.1 Adding a new account
+
+When the human gets a new card, opens a bank account, or wants a new category,
+create it — do not edit `db/seed/coa_my.sql` (that is the default chart for
+fresh installs; your accounts live in the user's database only):
+
+```
+POST http://127.0.0.1:8002/api/accounts
+{"code": "2030", "name": "Credit Card — Maybank", "type": "liability",
+ "subtype": "card", "is_liquid": false, "essential": true, "sort_order": 25}
+```
+
+- **Code**: next free code in the family's range — check `GET /api/accounts`
+  first. Cards `20xx`, loans `21xx`, banks `10xx`, e-wallets/cash `1030`/`1040`
+  family, investments `11xx`. A taken code returns `409 duplicate_code` — pick
+  the next free one, or ask the human if the range is ambiguous.
+- **Type/subtype must pair**: `card`/`loan` → `liability`; `bank`/`cash`/
+  `ewallet`/`investment`/`property`/`vehicle` → `asset`; `general` fits any
+  type (use for new expense/income categories). Mismatches return
+  `422 bad_subtype`; an unknown type returns `422 bad_type`.
+- **Flags**: `is_liquid` only for money you can spend now (banks, cash,
+  e-wallets — never cards or loans). `sort_order` controls display order.
+- The new account is usable immediately — post against it by code, no restart.
+  New accounts have no resolve key, so address them by code only.
+- Then ask what is owed/held and post the opening (§5).
 
 ## 4. Rules you never break
 

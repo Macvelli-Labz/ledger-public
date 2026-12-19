@@ -31,7 +31,7 @@ Division of labour:
 | Who | Does |
 |---|---|
 | **You** | Say what happened: spending, income, transfers, loan payments, "the bank says…", "how am I doing?" |
-| **Your agent** | Picks accounts and categories, posts with an idempotency key, reverses mistakes, runs reports and reconciliation |
+| **Your agent** | Picks accounts and categories, creates new accounts when you get them, posts with an idempotency key, reverses mistakes, runs reports and reconciliation |
 | **The app** | Enforces the rules: integer sen, balanced entries, append-only journal, derived balances |
 
 Any agent with shell access works — Hermes, Claude, ChatGPT, Cursor, anything.
@@ -113,6 +113,26 @@ The agent picks categories from the seeded chart (MYR). Full list:
 | `3000`/`3010` | Equity | Opening Balances, Unreconciled Difference |
 | `4xxx` | Income | 4000 Salary, 4010 Bonus, 4030 Dividends & Interest |
 | `5xxx` | Expenses | 5100 Groceries, 5110 Dining Out, 5200 Petrol, 5300 School Fees |
+
+## Adding accounts — just tell your agent
+
+The seeded chart covers most things, but when a new card arrives or you open a
+new account, you don't edit anything. You tell your agent:
+
+> **You:** I got a new credit card from Maybank.
+>
+> **Agent:** Created `2030 Credit Card — Maybank` (liability / card). How much
+> is owed on it now? I'll post the opening balance.
+
+The agent creates it through the API (`POST /api/accounts`), picks the next
+free code in the right range (`2xxx` for cards), and the account is usable for
+postings and reports immediately — no restart. Codes must be unique: a taken
+code comes back `duplicate_code` and the agent picks the next free one or asks
+you. New accounts live in **your** database only — the seeded chart in
+`db/seed/coa_my.sql` is the default for fresh installs and is never touched.
+
+Same for anything else: a new savings account, an e-wallet, a loan, a category
+you keep missing. The mechanics for the agent are in §3 of `OPERATING.md`.
 
 ## What the agent must never do
 

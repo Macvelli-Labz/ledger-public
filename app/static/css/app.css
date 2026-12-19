@@ -1,7 +1,8 @@
 /* =====================================================================
    Personal Finance — theme tokens
    :root is the Console (dark) theme. Every colour below is a token; the
-   only literals live in theme blocks (:root, html[data-theme="clay"]).
+   only literals live in theme blocks (:root and the html[data-theme="..."]
+   overrides: clay, pulse, ink).
    Adding a theme = one `html[data-theme="..."]` token block + one entry in
    THEMES in app.js.
    ===================================================================== */
@@ -130,6 +131,124 @@ html[data-theme="clay"] {
   --bar-ok: #4F7A45;
   --bar-warn: #A8752C;
   --bar-over: #A4432F;
+}
+
+/* ---------- Pulse — neutral grey fintech, purple accent ---------- */
+html[data-theme="pulse"] {
+  color-scheme: light;
+  --bg: #EBEBEB;
+  --panel: #F3F3F3;
+  --card: #FFFFFF;
+  --line: #D6D6D6;
+  --line-soft: #E2E2E2;
+  --line-hi: #BDBDBD;
+  --fg: #1A1A1A;
+  --fg-soft: #3A3A3A;
+  --muted: #4F4F4F;
+  --dim: #8A8A8A;              /* reference #A1A1A1 is too light for text on white */
+  --faint: #C4C4C4;
+  --accent: #8C59BC;
+  --accent-soft: color-mix(in srgb, #8C59BC 12%, transparent);
+  --on-accent: #FFFFFF;
+  --active-fg: #6C3FA0;
+  --active-fg-dim: #7E5AA6;
+  --pos: #169A44;              /* readable green for text; #4AEF07 stays a chart fill */
+  --warn: #D99A00;
+  --neg: #E5484D;
+  --hover: color-mix(in srgb, var(--fg) 4%, var(--card));
+  --row-hover: color-mix(in srgb, var(--fg) 3%, var(--card));
+  --sunken: #F7F7F7;
+  --preview-bg: #FAFAFA;
+  --seg: #E4E4E4;
+  --seg-on: #FFFFFF;
+  --track: #E0E0E0;
+  --raised: #FFFFFF;
+  --raised-hover: #F1F1F1;
+  --drawer: #FFFFFF;
+  --toast-bg: #FFFFFF;
+  --toast-line: #D6D6D6;
+  --goal-bg: #F7F7F7;
+  --tag-bg: #F1F1F1;
+  --tag-line: #DCDCDC;
+  --code-bg: #F0F0F0;
+  --code-fg: #3A3A3A;
+  --placeholder: #A1A1A1;
+  --idle: #C4C4C4;
+  --overlay: rgba(26, 26, 26, .38);
+  --shadow: 0 18px 44px rgba(26, 26, 26, .16);
+  --chart-grid: #E2E2E2;
+  --chart-label: #8A8A8A;
+  --chart-axis: #4F4F4F;
+  --chart-1: #8C59BC;
+  --chart-2: #3E7BFA;
+  --chart-3: #22B14C;
+  --chart-4: #E0A100;
+  --chart-5: #E5484D;
+  --chart-6: #4F4F4F;
+  --chart-7: #A1A1A1;
+  --bar-ok: #22B14C;           /* bar fill: the chart green reads on white, #4AEF07 does not */
+  --bar-warn: #D99A00;
+  --bar-over: #E5484D;
+  --radius: 8px;
+}
+
+/* ---------- Ink — dark graphite banking ledger, steel-blue accent ---------- */
+html[data-theme="ink"] {
+  color-scheme: dark;
+  --bg: #131519;
+  --panel: #191C21;
+  --card: #1E2228;
+  --line: #2E343D;
+  --line-soft: #262B33;
+  --line-hi: #3E4652;
+  --fg: #E8EAED;
+  --fg-soft: #B9C0CA;
+  --muted: #A0A8B4;
+  --dim: #6E7681;
+  --faint: #3A414B;
+  --accent: #5C9CE6;
+  --accent-soft: color-mix(in srgb, #5C9CE6 14%, transparent);
+  --on-accent: #0E1116;        /* dark ink on steel blue (6.6:1); white would be 3.2:1 */
+  --active-fg: #BFD9F5;
+  --active-fg-dim: #8DB4DE;
+  --pos: #2EA45F;
+  --warn: #D9A13C;
+  --neg: #E05252;
+  --hover: #22272E;
+  --row-hover: #262C34;
+  --sunken: #15181D;
+  --preview-bg: #171B20;
+  --seg: #15181D;
+  --seg-on: #2B323B;
+  --track: #2B3139;
+  --raised: #20252C;
+  --raised-hover: #2B323B;
+  --drawer: #1B1F25;
+  --toast-bg: #242A32;
+  --toast-line: #38414D;
+  --goal-bg: #1A1E24;
+  --tag-bg: #242A32;
+  --tag-line: #343C47;
+  --code-bg: #1B2027;
+  --code-fg: #C3CAD4;
+  --placeholder: #565E69;
+  --idle: #3E4650;
+  --overlay: rgba(5, 7, 10, .66);
+  --shadow: 0 18px 44px rgba(0, 0, 0, .62);
+  --chart-grid: #262C35;
+  --chart-label: #7D8695;
+  --chart-axis: #8F97A4;
+  --chart-1: #5C9CE6;
+  --chart-2: #2EA45F;
+  --chart-3: #D9A13C;
+  --chart-4: #E05252;
+  --chart-5: #8B95A5;
+  --chart-6: #7E6BD9;
+  --chart-7: #4FC1C9;
+  --bar-ok: #2EA45F;
+  --bar-warn: #D9A13C;
+  --bar-over: #E05252;
+  --radius: 8px;
 }
 
 html, body { background: var(--bg); }

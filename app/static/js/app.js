@@ -200,7 +200,11 @@ var THEMES = [
   { id: 'console', name: 'Console', note: 'Dark · violet accent',
     swatch: ['#0b0d10', '#8b7cf6', '#5ddba5'] },
   { id: 'clay', name: 'Clay', note: 'Warm paper · bronze accent',
-    swatch: ['#F7F7F1', '#916540', '#4F7A45'] }
+    swatch: ['#F7F7F1', '#916540', '#4F7A45'] },
+  { id: 'pulse', name: 'Pulse', note: 'Fintech light · purple accent',
+    swatch: ['#EBEBEB', '#8C59BC', '#169A44'] },
+  { id: 'ink', name: 'Ink', note: 'Dark graphite · steel-blue accent',
+    swatch: ['#131519', '#5C9CE6', '#2EA45F'] }
 ];
 var appTheme = 'console';
 

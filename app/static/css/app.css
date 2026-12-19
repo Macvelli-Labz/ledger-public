@@ -828,6 +828,7 @@ th.num { text-align: right; }
 }
 
 @media (max-width: 430px) {
+  .mnav { gap: 12px; }
   .kpis { grid-template-columns: 1fr; }
   .plan-table, .forecast-table, .cf-table, .ledger-table { font-size: 11px; }
   .bar-col { min-width: 0; }

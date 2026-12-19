@@ -94,8 +94,8 @@ html[data-theme="clay"] {
   --on-accent: #FFFFFF;
   --active-fg: #4B3C32;
   --active-fg-dim: #6B5A4A;
-  --pos: #4F7A45;
-  --warn: #A8752C;
+  --pos: #47703E;
+  --warn: #8A5E1D;
   --neg: #A4432F;
   --hover: color-mix(in srgb, var(--fg) 5%, var(--card));
   --row-hover: color-mix(in srgb, var(--fg) 4%, var(--card));
@@ -152,9 +152,9 @@ html[data-theme="pulse"] {
   --on-accent: #FFFFFF;
   --active-fg: #6C3FA0;
   --active-fg-dim: #7E5AA6;
-  --pos: #169A44;              /* readable green for text; #4AEF07 stays a chart fill */
-  --warn: #D99A00;
-  --neg: #E5484D;
+  --pos: #0F7A36;              /* readable green for text; #4AEF07 stays a chart fill */
+  --warn: #8A6200;
+  --neg: #C22B30;
   --hover: color-mix(in srgb, var(--fg) 4%, var(--card));
   --row-hover: color-mix(in srgb, var(--fg) 3%, var(--card));
   --sunken: #F7F7F7;
@@ -211,9 +211,9 @@ html[data-theme="ink"] {
   --on-accent: #0E1116;        /* dark ink on steel blue (6.6:1); white would be 3.2:1 */
   --active-fg: #BFD9F5;
   --active-fg-dim: #8DB4DE;
-  --pos: #2EA45F;
+  --pos: #3CB56D;
   --warn: #D9A13C;
-  --neg: #E05252;
+  --neg: #EA7373;
   --hover: #22272E;
   --row-hover: #262C34;
   --sunken: #15181D;

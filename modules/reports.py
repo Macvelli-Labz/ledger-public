@@ -39,7 +39,7 @@ def _all_accounts(conn) -> list:
     """Every account, archived included — reporting must never lose a posting."""
     return q(
         conn,
-        "SELECT id, code, name, type, subtype, is_liquid, essential, resolve_key"
+        "SELECT id, code, name, type, subtype, is_liquid, essential, resolve_key, archived"
         " FROM account"
         " ORDER BY type, sort_order, id",
     )
@@ -230,7 +230,12 @@ def cashflow(conn, date_from: str, date_to: str) -> list[dict]:
 
 
 def account_balances(conn, as_of: str | None = None) -> list[dict]:
-    """One row per non-archived account: natural ledger balance plus its latest snapshot.
+    """One row per account: natural ledger balance plus its latest snapshot.
+
+    Every account appears, archived included — an archived account with
+    postings is a legitimate state (P22), and hiding it here would make the
+    dashboard's reconciliation count silently wrong. The ``archived`` flag
+    lets the UI dim or filter them without the module deciding what to hide.
 
     ``balance_minor`` is in the account's natural direction. ``actual_minor``
     comes from the account's most recent snapshot on or before ``as_of``
@@ -291,6 +296,7 @@ def account_balances(conn, as_of: str | None = None) -> list[dict]:
                 "resolve_key": acc["resolve_key"],
                 "normal_side": normal_side(acc["type"]),
                 "is_liquid": bool(int(acc["is_liquid"])),
+                "archived": bool(int(acc["archived"])),
                 "balance_minor": balance_minor,
                 "actual_minor": snap[0] if snap else None,
                 "difference_minor": (snap[0] - balance_minor) if snap else None,

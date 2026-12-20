@@ -1,7 +1,11 @@
 """Plan, goals, recurring, integrity and dashboard routes."""
 from __future__ import annotations
 
+import csv
+import io
+
 from fastapi import APIRouter, Depends
+from fastapi.responses import Response
 
 from api.deps import get_conn
 from api.schemas import (
@@ -13,8 +17,9 @@ from api.schemas import (
     SetPlanBody,
 )
 from core import periods
+from core.errors import ValidationError
 from core.periods import month_range, period_of
-from modules import budget, goals, planner, recurring, reports
+from modules import budget, exports, goals, planner, recurring, reports
 from tools import integrity as integrity_tool
 
 router = APIRouter(prefix="/plan", tags=["plan"])
@@ -115,6 +120,26 @@ def integrity_route(conn=Depends(get_conn)) -> dict:
     return {"ok": all(c["ok"] for c in checks), "checks": checks}
 
 
+# ---- CSV export ----
+
+@router.get("/export/{table}")
+def export_csv_route(table: str, conn=Depends(get_conn)) -> Response:
+    if table not in exports.COLUMNS:
+        raise ValidationError(
+            "unknown_export_table",
+            "choose from: " + ", ".join(exports.table_names()),
+        )
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(exports.header_for(table))
+    writer.writerows(exports.rows_for(conn, table))
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{table}.csv"'},
+    )
+
+
 # ---- Dashboard (top level, not under /plan) ----
 
 dashboard_router = APIRouter(tags=["dashboard"])
@@ -130,6 +155,10 @@ def dashboard_route(
 
     period = period_of(as_of)
     date_from, date_to = month_range(period)
+    # "This month" income/expense should stop at the view date, not run to the
+    # calendar month-end, so a mid-month view shows what has actually happened.
+    if as_of < date_to:
+        date_to = as_of
 
     return {
         "as_of": as_of,

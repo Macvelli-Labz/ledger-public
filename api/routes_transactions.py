@@ -66,6 +66,8 @@ def list_transactions_route(
     from_: str | None = Query(None, alias="from"),
     to: str | None = None,
     account_id: int | None = None,
+    q: str | None = None,
+    hide_reversals: bool = False,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     conn=Depends(get_conn),
@@ -75,6 +77,8 @@ def list_transactions_route(
         date_from=from_,
         date_to=to,
         account_id=account_id,
+        query=q,
+        hide_reversals=hide_reversals,
         limit=limit,
         offset=offset,
     )
@@ -83,6 +87,8 @@ def list_transactions_route(
         date_from=from_,
         date_to=to,
         account_id=account_id,
+        query=q,
+        hide_reversals=hide_reversals,
     )
     return TransactionListOut(
         items=items, total=total, limit=limit, offset=offset

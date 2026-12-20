@@ -88,7 +88,12 @@ def verify_backup(path: str, expect: dict | None = None) -> dict:
 
 def create_backup(db_path: str | None = None, backup_dir: str | None = None,
                   keep: int = KEEP) -> str:
-    """Make, verify and prune a backup. Returns the backup path."""
+    """Make, verify and prune a backup. Returns the backup path.
+
+    Uses SQLite's online backup API so the copy is safe even while the app is
+    writing — a plain ``shutil.copy2`` after a WAL checkpoint can race a
+    concurrent write and produce a half-written file.
+    """
     db_path = db_path or DEFAULT_DB
     backup_dir = backup_dir or DEFAULT_BACKUP_DIR
     if not os.path.exists(db_path):
@@ -96,32 +101,27 @@ def create_backup(db_path: str | None = None, backup_dir: str | None = None,
 
     os.makedirs(backup_dir, exist_ok=True)
 
-    # 1. Fold the WAL into the main file so a plain copy is complete.
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    finally:
-        conn.close()
-
-    # 2. Copy. A truncating checkpoint leaves no -wal behind, so one file is all
-    #    a restore needs.
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     dest = os.path.join(backup_dir, "%s%s.db" % (PREFIX, stamp))
-    # Same-minute backups would otherwise silently overwrite each other.
     counter = 1
     while os.path.exists(dest):
         dest = os.path.join(backup_dir, "%s%s-%d.db" % (PREFIX, stamp, counter))
         counter += 1
-    shutil.copy2(db_path, dest)
 
-    # 3. Prove it opens and holds the same rows.
+    src = sqlite3.connect(db_path)
+    dst = sqlite3.connect(dest)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
     expected = _counts(db_path)
     got = verify_backup(dest, expect=expected)
     print("backup: %s" % dest)
     print("verified: integrity_check ok, %d entries / %d lines" % (
         got["journal_entry"], got["journal_line"]))
 
-    # 4. Prune, newest last by name (the timestamp sorts).
     prune(backup_dir, keep)
     return dest
 

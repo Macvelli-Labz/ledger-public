@@ -36,6 +36,7 @@ function openEntryDrawer() {
 function closeEntryDrawer() {
   document.getElementById('entry-drawer').classList.remove('open');
   document.getElementById('scrim').classList.remove('open');
+  if (typeof resetEntryForm === 'function') resetEntryForm();
 }
 
 function entryDrawerOpen() {
@@ -99,17 +100,29 @@ document.addEventListener('DOMContentLoaded', function () {
       if (target === 'dashboard-panel') {
         if (typeof loadDashboard === 'function') loadDashboard();
       }
-      if (target === 'ledger-panel' && !appLedgerInit) {
-        appLedgerInit = true;
-        appWithAccounts(loadLedger);
+      if (target === 'ledger-panel') {
+        if (!appLedgerInit) {
+          appLedgerInit = true;
+          appWithAccounts(loadLedger);
+        } else if (typeof loadLedger === 'function') {
+          loadLedger();
+        }
       }
-      if (target === 'plan-panel' && !appPlanInit) {
-        appPlanInit = true;
-        planLoad();
+      if (target === 'plan-panel') {
+        if (!appPlanInit) {
+          appPlanInit = true;
+          appWithAccounts(planLoad);
+        } else if (typeof planRefresh === 'function') {
+          planRefresh();
+        }
       }
-      if (target === 'reports-panel' && !appRepInit) {
-        appRepInit = true;
-        repLoad();
+      if (target === 'reports-panel') {
+        if (!appRepInit) {
+          appRepInit = true;
+          repLoad();
+        } else if (typeof repRefresh === 'function') {
+          repRefresh();
+        }
       }
     });
   });
@@ -162,10 +175,18 @@ document.addEventListener('DOMContentLoaded', function () {
     document.addEventListener('click', function () { monthMenu.classList.remove('open'); });
   }
 
-  /* theme: the inline <head> script already set data-theme; sync state + UI */
+  /* theme & layout: inline <head> already set dataset; sync state + UI */
   var savedTheme = 'console';
   try { savedTheme = localStorage.getItem(THEME_KEY) || 'console'; } catch (e) { /* storage blocked */ }
   applyTheme(savedTheme, { persist: false, rerender: false });
+
+  var savedLayout = 'classic';
+  try { savedLayout = localStorage.getItem(LAYOUT_KEY) || 'classic'; } catch (e) { /* storage blocked */ }
+  applyLayout(savedLayout, { persist: false, rerender: false });
+
+  /* Settings integrity check button */
+  var intBtn = document.getElementById('btn-run-integrity');
+  if (intBtn) intBtn.addEventListener('click', appRunIntegrity);
 
   /* open on the overview */
   var dashTab = document.querySelector('.tab[data-panel="dashboard-panel"]');
@@ -178,10 +199,37 @@ function appWithAccounts(fn) {
   get('/api/accounts').then(function (accounts) {
     setEntryAccounts(accounts);
     setLedgerAccounts(accounts);
+    if (typeof setPlanAccounts === 'function') setPlanAccounts(accounts);
+    qeSetAccounts(accounts);
     appAccountsLoaded = true;
     fn();
   }).catch(function (e) {
     console.error('Account load failed:', e);
+  });
+}
+
+function appRunIntegrity() {
+  var out = document.getElementById('integrity-out');
+  var btn = document.getElementById('btn-run-integrity');
+  if (!out) return;
+  if (btn) btn.disabled = true;
+  out.innerHTML = '<div class="muted">Running 7 checks\u2026</div>';
+  get('/api/plan/integrity').then(function (data) {
+    var checks = data.checks || [];
+    var html = '<div class="int-summary ' + (data.ok ? 'var-pos' : 'var-neg') + '">' +
+      (data.ok ? 'All ' + checks.length + ' checks passed.' : 'Integrity failure detected.') +
+      '</div><ul class="list">';
+    checks.forEach(function (c) {
+      html += '<li><span class="tag ' + (c.ok ? 'ok' : '') + '" style="margin-right:8px">' +
+        (c.ok ? 'PASS' : 'FAIL') + '</span><strong>' + htmlEsc(c.name) + '</strong> ' +
+        '<span class="muted">' + htmlEsc(c.detail || '') + '</span></li>';
+    });
+    html += '</ul>';
+    out.innerHTML = html;
+  }).catch(function () {
+    out.innerHTML = '<div class="var-neg">Could not run integrity check.</div>';
+  }).finally(function () {
+    if (btn) btn.disabled = false;
   });
 }
 
@@ -261,4 +309,212 @@ function applyTheme(id, opts) {
   appSyncThemeColor();
   appRenderThemePicker();
   if (opts.rerender !== false) appRerenderCharts();
+}
+
+/* ---------- layout engine (classic vs Daily Cockpit) ---------- */
+var LAYOUT_KEY = 'ledger.layout';
+var LAYOUTS = [
+  { id: 'classic', name: 'Classic', note: 'Left sidebar · 4-KPI console' },
+  { id: 'cockpit', name: 'Daily Cockpit', note: 'Top nav · Safe-to-Spend hero · Quick-entry rail' }
+];
+var appLayout = 'classic';
+
+function layoutById(id) {
+  for (var i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i].id === id) return LAYOUTS[i];
+  return LAYOUTS[0];
+}
+
+function appRenderLayoutPicker() {
+  var box = document.getElementById('layout-picker');
+  if (!box) return;
+  var html = '';
+  LAYOUTS.forEach(function (l) {
+    var on = l.id === appLayout;
+    html += '<button type="button" class="theme-opt' + (on ? ' on' : '') +
+      '" data-layout-id="' + l.id + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      '<span class="theme-meta"><span class="theme-name">' + l.name + '</span>' +
+      '<span class="theme-note">' + l.note + '</span></span>' +
+      '<span class="theme-check">' + (on ? '\u2713' : '') + '</span></button>';
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('.theme-opt').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyLayout(btn.getAttribute('data-layout-id'));
+    });
+  });
+}
+
+function applyLayout(id, opts) {
+  opts = opts || {};
+  var l = layoutById(id);
+  appLayout = l.id;
+  document.documentElement.dataset.layout = l.id;
+  if (opts.persist !== false) {
+    try { localStorage.setItem(LAYOUT_KEY, l.id); } catch (e) { /* storage blocked */ }
+  }
+  appRenderLayoutPicker();
+  if (l.id === 'cockpit') qeEnsureInit();
+  if (opts.rerender !== false) {
+    setTimeout(function () {
+      if (typeof dashRenderChart === 'function') dashRenderChart();
+    }, 30);
+  }
+}
+
+/* ---------- Daily Cockpit Quick Entry rail ---------- */
+var qeInitDone = false;
+var qeAccounts = [];
+var qeKind = 'expense';
+var qeTimer = null;
+
+function qeEnsureInit() {
+  if (!qeInitDone) {
+    qeInitDone = true;
+    var dateEl = document.getElementById('qe-date');
+    if (dateEl && typeof dashTodayISO === 'function') dateEl.value = dashTodayISO();
+
+    var kinds = document.getElementById('qe-kinds');
+    if (kinds) {
+      kinds.addEventListener('click', function (e) {
+        var b = e.target.closest('button');
+        if (!b) return;
+        kinds.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        qeKind = b.getAttribute('data-kind') || 'expense';
+        qeSyncFields();
+        qeSchedulePreview();
+      });
+    }
+
+    ['qe-amount', 'qe-date', 'qe-desc', 'qe-from', 'qe-to', 'qe-cat'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', qeSchedulePreview);
+        el.addEventListener('change', qeSchedulePreview);
+      }
+    });
+
+    var form = document.getElementById('qe-form');
+    if (form) form.addEventListener('submit', qeSubmit);
+  }
+  appWithAccounts(function () { qeSyncFields(); });
+}
+
+function qeSetAccounts(accounts) {
+  qeAccounts = accounts || [];
+  if (qeInitDone) qeSyncFields();
+}
+
+function qeFillSelect(sel, list, preferred) {
+  if (!sel) return;
+  var prev = sel.value || preferred || '';
+  var html = '<option value="">\u2014 select \u2014</option>';
+  list.forEach(function (a) {
+    html += '<option value="' + a.id + '">' + htmlEsc(a.name) + '</option>';
+  });
+  sel.innerHTML = html;
+  if (prev && list.some(function (a) { return String(a.id) === String(prev); })) {
+    sel.value = String(prev);
+  }
+}
+
+function qeSyncFields() {
+  var fromWrap = document.getElementById('qe-from-wrap');
+  var toWrap = document.getElementById('qe-to-wrap');
+  var catWrap = document.getElementById('qe-cat-wrap');
+  if (!fromWrap) return;
+
+  fromWrap.style.display = (qeKind === 'income') ? 'none' : '';
+  toWrap.style.display = (qeKind === 'expense') ? 'none' : '';
+  catWrap.style.display = (qeKind === 'transfer') ? 'none' : '';
+
+  var cash = qeAccounts.filter(function (a) { return a.type === 'asset' || a.type === 'liability'; });
+  var lastFrom = '';
+  try { lastFrom = localStorage.getItem('pf.lastFrom') || ''; } catch (e) { /* ignore */ }
+  qeFillSelect(document.getElementById('qe-from'), cash, lastFrom);
+  qeFillSelect(document.getElementById('qe-to'), cash, '');
+  if (qeKind === 'expense') {
+    qeFillSelect(document.getElementById('qe-cat'), qeAccounts.filter(function (a) { return a.type === 'expense'; }), '');
+  } else if (qeKind === 'income') {
+    qeFillSelect(document.getElementById('qe-cat'), qeAccounts.filter(function (a) { return a.type === 'income'; }), '');
+  }
+}
+
+function qeBuildBody() {
+  var amtEl = document.getElementById('qe-amount');
+  var dateEl = document.getElementById('qe-date');
+  var descEl = document.getElementById('qe-desc');
+  if (!amtEl || !dateEl || !descEl) return null;
+  var amtStr = amtEl.value.trim();
+  var desc = descEl.value.trim();
+  var dt = dateEl.value;
+  if (!amtStr || !desc || !dt || typeof parseAmount !== 'function') return null;
+  var minor = parseAmount(amtStr);
+  if (minor === null || minor <= 0) return null;
+
+  var body = { kind: qeKind, entry_date: dt, description: desc, amount_minor: minor };
+  if (qeKind === 'expense') {
+    body.from_account_id = parseInt(document.getElementById('qe-from').value, 10);
+    body.category_account_id = parseInt(document.getElementById('qe-cat').value, 10);
+    if (!body.from_account_id || !body.category_account_id) return null;
+  } else if (qeKind === 'income') {
+    body.to_account_id = parseInt(document.getElementById('qe-to').value, 10);
+    body.category_account_id = parseInt(document.getElementById('qe-cat').value, 10);
+    if (!body.to_account_id || !body.category_account_id) return null;
+  } else if (qeKind === 'transfer') {
+    body.from_account_id = parseInt(document.getElementById('qe-from').value, 10);
+    body.to_account_id = parseInt(document.getElementById('qe-to').value, 10);
+    if (!body.from_account_id || !body.to_account_id) return null;
+  }
+  return body;
+}
+
+function qeSchedulePreview() {
+  clearTimeout(qeTimer);
+  qeTimer = setTimeout(qeRunPreview, 220);
+}
+
+function qeRunPreview() {
+  var box = document.getElementById('qe-preview');
+  if (!box) return;
+  var body = qeBuildBody();
+  if (!body) {
+    box.textContent = 'Fill in amount, description and accounts for live Dr/Cr preview.';
+    return;
+  }
+  post('/api/transactions/preview', body).then(function (data) {
+    var lines = data.lines || [];
+    var parts = lines.map(function (l) {
+      var side = l.debit_minor > 0 ? 'Dr' : 'Cr';
+      return side + ' ' + (l.name || l.account_id) + ' ' + fmtMinor(l.debit_minor || l.credit_minor);
+    });
+    box.textContent = parts.join(' \u2014 ');
+  }).catch(function (e) {
+    box.textContent = e && e.message ? e.message : 'Invalid entry';
+  });
+}
+
+function qeSubmit(e) {
+  e.preventDefault();
+  var body = qeBuildBody();
+  if (!body) {
+    toast('Fill in amount, description, and accounts.', 'error');
+    return;
+  }
+  var btn = document.getElementById('qe-save');
+  if (btn) btn.disabled = true;
+  post('/api/transactions', body).then(function () {
+    if (body.from_account_id) {
+      try { localStorage.setItem('pf.lastFrom', String(body.from_account_id)); } catch (err) { /* ignore */ }
+    }
+    toast('Posted.', 'ok');
+    document.getElementById('qe-amount').value = '';
+    document.getElementById('qe-desc').value = '';
+    qeRunPreview();
+    if (typeof loadDashboard === 'function') loadDashboard(dashAsOf);
+  }).catch(function () {
+    /* toast shown in post() */
+  }).finally(function () {
+    if (btn) btn.disabled = false;
+  });
 }

@@ -6,14 +6,15 @@
 <meta name="theme-color" content="#0b0d10" id="theme-color">
 <title>Ledger — Personal Finance</title>
 <script>
-  /* Apply the saved theme before the stylesheet paints, so a light theme
-     never flashes dark on load. Themes live in app.css + THEMES in app.js. */
+  /* Apply saved theme and layout before stylesheet paints so there is no flash. */
   try {
     var savedTheme = localStorage.getItem('ledger.theme');
     if (savedTheme) document.documentElement.dataset.theme = savedTheme;
-  } catch (e) { /* storage blocked: stay on the default theme */ }
+    var savedLayout = localStorage.getItem('ledger.layout');
+    if (savedLayout) document.documentElement.dataset.layout = savedLayout;
+  } catch (e) { /* storage blocked: stay on defaults */ }
 </script>
-<link rel="stylesheet" href="/static/css/app.css?v=29">
+<link rel="stylesheet" href="/static/css/app.css?v=30">
 </head>
 <body>
 
@@ -107,7 +108,7 @@
           <div class="val" id="tm-net">—</div>
           <div class="foot"><span id="tm-note"></span></div>
         </div>
-        <div class="kpi">
+        <div class="kpi" id="kpi-sts">
           <div class="lab">Safe to spend</div>
           <div class="val" id="sts-figure">—</div>
           <div class="foot"><span id="sts-note"></span></div>
@@ -119,72 +120,118 @@
         </div>
       </div>
 
-      <div class="grid">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Net worth</div>
-              <div class="card-sub" id="chart-sub">Monthly close</div>
+      <div class="dash-layout">
+        <div class="dash-col-main">
+          <div class="card" id="card-accounts">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Accounts</div>
+                <div class="card-sub">Liquid &amp; debt · ledger vs last recorded actual</div>
+              </div>
+              <div class="chip static" id="snap-note">—</div>
             </div>
-            <div class="seg" id="chart-range">
-              <button data-months="6">6M</button>
-              <button data-months="12" class="on">12M</button>
+            <table class="acct-table">
+              <thead><tr><th>Account</th><th class="num">Actual</th><th class="num">Ledger</th><th class="num">Diff</th><th class="right">Status</th></tr></thead>
+              <tbody id="accounts"></tbody>
+            </table>
+          </div>
+
+          <div class="card" id="card-nw">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Net worth</div>
+                <div class="card-sub" id="chart-sub">Monthly close</div>
+              </div>
+              <div class="seg" id="chart-range">
+                <button data-months="6">6M</button>
+                <button data-months="12" class="on">12M</button>
+              </div>
+            </div>
+            <div class="chart-holder" id="nw-chart"></div>
+            <div class="chart-legend">
+              <span><i style="background:var(--accent)"></i>Net worth</span>
+              <span style="margin-left:auto;color:var(--muted)" id="chart-delta"></span>
+            </div>
+            <div class="stat-strip">
+              <div><div class="sl">Period low</div><div class="sv" id="stat-low">—</div></div>
+              <div><div class="sl">Period high</div><div class="sv" id="stat-high">—</div></div>
+              <div><div class="sl">Best month</div><div class="sv" id="stat-best">—</div></div>
+              <div><div class="sl">Worst month</div><div class="sv" id="stat-worst">—</div></div>
             </div>
           </div>
-          <div class="chart-holder" id="nw-chart"></div>
-          <div class="chart-legend">
-            <span><i style="background:var(--accent)"></i>Net worth</span>
-            <span style="margin-left:auto;color:var(--muted)" id="chart-delta"></span>
-          </div>
-          <div class="stat-strip">
-            <div><div class="sl">Period low</div><div class="sv" id="stat-low">—</div></div>
-            <div><div class="sl">Period high</div><div class="sv" id="stat-high">—</div></div>
-            <div><div class="sl">Best month</div><div class="sv" id="stat-best">—</div></div>
-            <div><div class="sl">Worst month</div><div class="sv" id="stat-worst">—</div></div>
+
+          <div class="card" id="card-donut">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Spending</div>
+                <div class="card-sub" id="donut-sub">—</div>
+              </div>
+            </div>
+            <div class="donut-box" id="donut"></div>
+            <div class="legend-list" id="donut-legend"></div>
+            <div class="foot-note" id="donut-note"></div>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Spending</div>
-              <div class="card-sub" id="donut-sub">—</div>
+        <div class="dash-col-rail">
+          <div class="card" id="card-qe">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Quick entry</div>
+                <div class="card-sub">Log without covering your balances</div>
+              </div>
             </div>
+            <div class="qe-kinds" id="qe-kinds">
+              <button type="button" class="on" data-kind="expense">Expense</button>
+              <button type="button" data-kind="transfer">Transfer</button>
+              <button type="button" data-kind="income">Income</button>
+            </div>
+            <form id="qe-form" autocomplete="off">
+              <div class="qe-row-2">
+                <div>
+                  <label class="qe-lab" for="qe-amount">Amount (RM)</label>
+                  <input type="text" id="qe-amount" placeholder="45.00" inputmode="decimal" required>
+                </div>
+                <div>
+                  <label class="qe-lab" for="qe-date">Date</label>
+                  <input type="date" id="qe-date" required>
+                </div>
+              </div>
+              <div class="qe-field">
+                <label class="qe-lab" for="qe-desc">Description</label>
+                <input type="text" id="qe-desc" placeholder="What was it for?" required>
+              </div>
+              <div class="qe-field" id="qe-from-wrap">
+                <label class="qe-lab" for="qe-from">From</label>
+                <select id="qe-from"></select>
+              </div>
+              <div class="qe-field" id="qe-to-wrap" style="display:none">
+                <label class="qe-lab" for="qe-to">To</label>
+                <select id="qe-to"></select>
+              </div>
+              <div class="qe-field" id="qe-cat-wrap">
+                <label class="qe-lab" for="qe-cat">Category</label>
+                <select id="qe-cat"></select>
+              </div>
+              <div class="qe-preview" id="qe-preview">Fill in amount &amp; description for live Dr/Cr preview.</div>
+              <button type="submit" class="btn" id="qe-save" style="width:100%">Post entry</button>
+            </form>
           </div>
-          <div class="donut-box" id="donut"></div>
-          <div class="legend-list" id="donut-legend"></div>
-          <div class="foot-note" id="donut-note"></div>
-        </div>
-      </div>
 
-      <div class="grid two">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Accounts</div>
-              <div class="card-sub">Liquid &amp; debt · ledger vs last recorded actual</div>
+          <div class="card" id="card-attention">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Needs attention</div>
+                <div class="card-sub" id="att-sub">—</div>
+              </div>
             </div>
-            <div class="chip static" id="snap-note">—</div>
-          </div>
-          <table class="acct-table">
-            <thead><tr><th>Account</th><th class="num">Actual</th><th class="num">Ledger</th><th class="num">Diff</th><th class="right">Status</th></tr></thead>
-            <tbody id="accounts"></tbody>
-          </table>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Needs attention</div>
-              <div class="card-sub" id="att-sub">—</div>
+            <div id="attention"></div>
+            <div class="plan-pace">
+              <div class="card-sub" id="plan-head">Plan pace</div>
+              <div class="pace-row"><span id="plan-line">—</span><span id="plan-pct">—</span></div>
+              <div class="pace-track"><div id="plan-bar"></div></div>
+              <div class="pace-note" id="plan-note"></div>
             </div>
-          </div>
-          <div id="attention"></div>
-          <div class="plan-pace">
-            <div class="card-sub" id="plan-head">Plan pace</div>
-            <div class="pace-row"><span id="plan-line">—</span><span id="plan-pct">—</span></div>
-            <div class="pace-track"><div id="plan-bar"></div></div>
-            <div class="pace-note" id="plan-note"></div>
           </div>
         </div>
       </div>
@@ -193,11 +240,13 @@
     <!-- ============ LEDGER ============ -->
     <section id="ledger-panel" class="panel" style="display:none">
       <div id="ledger-filters" class="ledger-filters">
+        <input type="search" id="ledger-search" placeholder="Search description…" title="Filter by description">
         <input type="date" id="ledger-from" title="From date">
         <input type="date" id="ledger-to" title="To date">
         <select id="ledger-account" title="Filter by account">
           <option value="">All accounts</option>
         </select>
+        <label class="filter-chk"><input type="checkbox" id="ledger-hide-rev"> Hide reversals</label>
         <span id="ledger-count" class="ledger-count">Showing 0 of 0</span>
       </div>
       <div class="card">
@@ -218,13 +267,24 @@
       <div class="card"><div id="plan-table-wrap" class="plan-table-wrap"></div></div>
       <div class="grid two">
         <div class="card">
-          <div class="card-head"><div><div class="card-title">Goals</div><div class="card-sub">What the surplus is for</div></div></div>
+          <div class="card-head">
+            <div><div class="card-title">Goals</div><div class="card-sub">What the surplus is for</div></div>
+            <button type="button" id="btn-add-goal" class="btn ghost">+ Add goal</button>
+          </div>
+          <div id="plan-goal-form" style="display:none;margin-bottom:10px"></div>
           <div id="plan-goals" class="plan-goals"></div>
         </div>
         <div class="card">
           <div class="card-head"><div><div class="card-title">Forecast</div><div class="card-sub">Next three months</div></div></div>
           <div id="plan-forecast" class="plan-forecast"></div>
         </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <div class="card-head">
+          <div><div class="card-title">Recurring</div><div class="card-sub">Monthly scheduled entries</div></div>
+          <button type="button" id="btn-post-due" class="btn ghost">Post due items</button>
+        </div>
+        <div id="plan-recurring"></div>
       </div>
     </section>
 
@@ -263,8 +323,11 @@
     <!-- ============ SETTINGS ============ -->
     <section id="settings-panel" class="panel" style="display:none">
       <div class="card" style="margin-bottom:14px">
-        <div class="card-head"><div><div class="card-title">Appearance</div><div class="card-sub">Theme for this browser · saved on this device</div></div></div>
+        <div class="card-head"><div><div class="card-title">Appearance</div><div class="card-sub">Theme and layout for this browser · saved on this device</div></div></div>
+        <div class="card-sub" style="margin-bottom:6px">Theme</div>
         <div id="theme-picker" class="theme-picker"></div>
+        <div class="card-sub" style="margin-top:16px;margin-bottom:6px">Layout</div>
+        <div id="layout-picker" class="theme-picker"></div>
       </div>
 
       <div class="card" style="margin-bottom:14px">
@@ -275,9 +338,23 @@
       </div>
 
       <div class="card" style="margin-bottom:14px">
+        <div class="card-head">
+          <div><div class="card-title">Integrity &amp; Export</div><div class="card-sub">Live 7-check audit and plain UTF-8 CSV exports</div></div>
+          <button type="button" id="btn-run-integrity" class="btn ghost">Run integrity check</button>
+        </div>
+        <div id="integrity-out" style="margin-bottom:12px"></div>
+        <div class="export-row">
+          <span class="muted">Export CSV:</span>
+          <a class="btn ghost" href="/api/plan/export/journal" download="journal.csv">Journal</a>
+          <a class="btn ghost" href="/api/plan/export/accounts" download="accounts.csv">Accounts</a>
+          <a class="btn ghost" href="/api/plan/export/snapshots" download="snapshots.csv">Snapshots</a>
+          <a class="btn ghost" href="/api/plan/export/budget" download="budget.csv">Budget</a>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
         <div class="card-head"><div><div class="card-title">Record a balance</div></div></div>
-        <p class="muted">Balances are recorded from the command line; the dashboard then shows the
-          difference and offers <em>Adjust to actual</em>.</p>
+        <p class="muted">Click <em>Record</em> on any account row on Overview, or use the command line:</p>
         <p style="margin-top:10px"><code>pf.bat balance 1000 12480.00</code> &nbsp;·&nbsp; add <code>--adjust</code> to book the difference</p>
       </div>
 
@@ -376,12 +453,12 @@
 
 <div id="toast" class="toast" style="display:none"></div>
 
-<script src="/static/js/api.js?v=29"></script>
-<script src="/static/js/dashboard.js?v=29"></script>
-<script src="/static/js/entry.js?v=29"></script>
-<script src="/static/js/ledger.js?v=29"></script>
-<script src="/static/js/plan.js?v=29"></script>
-<script src="/static/js/reports.js?v=29"></script>
-<script src="/static/js/app.js?v=29"></script>
+<script src="/static/js/api.js?v=30"></script>
+<script src="/static/js/dashboard.js?v=30"></script>
+<script src="/static/js/entry.js?v=30"></script>
+<script src="/static/js/ledger.js?v=30"></script>
+<script src="/static/js/plan.js?v=30"></script>
+<script src="/static/js/reports.js?v=30"></script>
+<script src="/static/js/app.js?v=30"></script>
 </body>
 </html>

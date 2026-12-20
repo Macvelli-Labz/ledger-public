@@ -7,8 +7,20 @@
 
 var _planPeriod = null;   /* current period string, e.g. '2026-10' */
 var _planRows   = null;   /* last-loaded rows, so we can restore on error */
+var _planAccounts = [];   /* accounts list for goal & recurring forms */
 
 /* ---- Public API ---- */
+
+function setPlanAccounts(accounts) {
+  _planAccounts = accounts || [];
+}
+
+function planRefresh() {
+  if (_planPeriod) _planRenderPeriod(_planPeriod);
+  planLoadGoals();
+  planLoadForecast();
+  planLoadRecurring();
+}
 
 function planLoad() {
   var el = document.getElementById('plan-month');
@@ -28,9 +40,14 @@ function planLoad() {
   });
 
   document.getElementById('btn-copy-last').addEventListener('click', _copyLastMonth);
+  var btnAddGoal = document.getElementById('btn-add-goal');
+  if (btnAddGoal) btnAddGoal.addEventListener('click', _planToggleGoalForm);
+  var btnPostDue = document.getElementById('btn-post-due');
+  if (btnPostDue) btnPostDue.addEventListener('click', _planPostDue);
 
   planLoadGoals();
   planLoadForecast();
+  planLoadRecurring();
 }
 
 /* ---- Period: GET ---- */
@@ -66,25 +83,26 @@ function planRender(data) {
     var actualStr = _fmtDisplay(row.actual_minor);
     var varMinor = row.variance_minor || 0;
     var varClass = varMinor >= 0 ? 'var-pos' : 'var-neg';
-    var varStr = (varMinor >= 0 ? '+' : '') + _fmtDisplay(Math.abs(varMinor));
+    var varStr = (varMinor >= 0 ? '+' : '\u2212') + _fmtDisplay(Math.abs(varMinor));
     var pct = Math.min(row.pct_used_bp || 0, 10000) / 100;
 
     tbl += '<tr>' +
       '<td>' + name + (row.essential ? '' : ' <span class="muted">(non-essential)</span>') + '</td>' +
-      '<td><input class="plan-planned" type="text" inputmode="decimal" value="' + plannedStr + '" data-idx="' + idx + '" data-account="' + row.account_id + '"></td>' +
+      '<td><input class="plan-planned" type="text" inputmode="decimal" value="' + plannedStr + '" data-idx="' + idx + '" data-account="' + row.account_id + '" data-original="' + row.planned_minor + '"></td>' +
       '<td>' + actualStr + '</td>' +
       '<td class="' + varClass + '">' + varStr + '</td>' +
       '<td class="bar-col"><div class="bar-wrap"><div class="bar-fill" style="width:' + pct + '%;background:' + _barColor(pct) + '"></div></div><span class="bar-label">' + pct.toFixed(1) + '%</span></td>' +
       '</tr>';
   });
 
+  var totVar = totals.variance_minor || 0;
   tbl += '</tbody>' +
     '<tfoot><tr class="totals-row">' +
     '<td>Total</td>' +
     '<td>' + _fmtDisplay(totals.planned_minor || 0) + '</td>' +
     '<td>' + _fmtDisplay(totals.actual_minor || 0) + '</td>' +
-    '<td class="' + ((totals.variance_minor || 0) >= 0 ? 'var-pos' : 'var-neg') + '">' +
-    _fmtDisplay(Math.abs(totals.variance_minor || 0)) + '</td>' +
+    '<td class="' + (totVar >= 0 ? 'var-pos' : 'var-neg') + '">' +
+    (totVar >= 0 ? '+' : '\u2212') + _fmtDisplay(Math.abs(totVar)) + '</td>' +
     '<td></td></tr></tfoot></table>';
 
   document.getElementById('plan-table-wrap').innerHTML = tbl;
@@ -120,10 +138,17 @@ function _planKey(e) {
 
 function _planCommit(el) {
   var oldVal = el.value;
+  var origMinor = parseInt(el.getAttribute('data-original'), 10);
+  if (isNaN(origMinor)) origMinor = 0;
   var minor = parseAmount(oldVal);
   if (minor === null || minor < 0) {
     toast('Enter a valid amount (e.g. 125.50)', 'error');
-    el.value = oldVal;
+    el.value = _fmtDisplay(origMinor);
+    return;
+  }
+  /* No-op: value unchanged — skip the round-trip and the toast. */
+  if (minor === origMinor) {
+    el.value = _fmtDisplay(minor);
     return;
   }
   var accountId = parseInt(el.getAttribute('data-account'), 10);
@@ -143,7 +168,7 @@ function _planCommit(el) {
     })
     .catch(function (e) {
       /* Restore old value */
-      el.value = oldVal;
+      el.value = _fmtDisplay(origMinor);
       toast('Failed to save plan: ' + (e.message || e), 'error');
     });
 }
@@ -180,8 +205,10 @@ function planLoadGoals() {
   get('/api/plan/goals')
     .then(function (data) {
       var items = data.items || [];
+      var box = document.getElementById('plan-goals');
+      if (!box) return;
       if (items.length === 0) {
-        document.getElementById('plan-goals').innerHTML = '';
+        box.innerHTML = '<p class="muted">No savings goals yet. Click <em>+ Add goal</em> to set a target.</p>';
         return;
       }
       var html = '';
@@ -190,7 +217,7 @@ function planLoadGoals() {
         var target = g.target_minor || 0;
         var pct = 0;
         if (target > 0) {
-          pct = Math.min(100, Math.round(saved * 10000 / target)) / 100;
+          pct = Math.min(100, Math.round((saved * 100) / target));
         }
         var monthsRem = g.months_remaining;
         var monthsStr = monthsRem !== null ? monthsRem + ' months remaining' : 'no target date';
@@ -202,11 +229,116 @@ function planLoadGoals() {
           '<div class="goal-remaining">' + monthsStr + '</div>' +
           '</div>';
       });
-      document.getElementById('plan-goals').innerHTML = html;
+      box.innerHTML = html;
     })
     .catch(function (e) {
       console.error('Goals load failed:', e);
     });
+}
+
+function _planToggleGoalForm() {
+  var box = document.getElementById('plan-goal-form');
+  if (!box) return;
+  if (box.style.display !== 'none') {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  var assets = _planAccounts.filter(function (a) { return a.type === 'asset'; });
+  var opts = assets.map(function (a) {
+    return '<option value="' + a.id + '">' + htmlEsc(a.name) + '</option>';
+  }).join('');
+  box.innerHTML =
+    '<div class="inline-form">' +
+      '<input type="text" id="gf-name" placeholder="Goal name (e.g. Emergency fund)">' +
+      '<select id="gf-account">' + opts + '</select>' +
+      '<input type="text" id="gf-target" placeholder="Target RM (e.g. 10,000.00)" inputmode="decimal">' +
+      '<input type="text" id="gf-monthly" placeholder="Monthly RM (optional)" inputmode="decimal">' +
+      '<input type="date" id="gf-date" title="Target date (optional)">' +
+      '<div class="inline-form-actions">' +
+        '<button type="button" class="btn" id="gf-save">Save goal</button>' +
+        '<button type="button" class="btn ghost" id="gf-cancel">Cancel</button>' +
+      '</div>' +
+    '</div>';
+  box.style.display = 'block';
+  document.getElementById('gf-cancel').addEventListener('click', _planToggleGoalForm);
+  document.getElementById('gf-save').addEventListener('click', function () {
+    var name = document.getElementById('gf-name').value.trim();
+    var aid = parseInt(document.getElementById('gf-account').value, 10);
+    var targetMinor = parseAmount(document.getElementById('gf-target').value.trim());
+    var monthlyStr = document.getElementById('gf-monthly').value.trim();
+    var monthlyMinor = monthlyStr ? parseAmount(monthlyStr) : 0;
+    var targetDate = document.getElementById('gf-date').value || null;
+    if (!name || !aid || targetMinor === null || targetMinor <= 0) {
+      toast('Enter a goal name, account, and positive target amount.', 'error');
+      return;
+    }
+    if (monthlyMinor === null) {
+      toast('Enter a valid monthly amount.', 'error');
+      return;
+    }
+    post('/api/plan/goals', {
+      name: name,
+      account_id: aid,
+      target_minor: targetMinor,
+      monthly_planned_minor: monthlyMinor,
+      target_date: targetDate
+    }).then(function () {
+      toast('Goal added.', 'ok');
+      _planToggleGoalForm();
+      planLoadGoals();
+    }).catch(function () { /* toast shown in post() */ });
+  });
+}
+
+/* ---- Recurring ---- */
+
+function planLoadRecurring() {
+  var box = document.getElementById('plan-recurring');
+  if (!box) return;
+  get('/api/plan/recurring')
+    .then(function (data) {
+      var items = data.items || [];
+      if (items.length === 0) {
+        box.innerHTML = '<p class="muted">No recurring items configured yet.</p>';
+        return;
+      }
+      var html = '<table class="forecast-table"><thead><tr>' +
+        '<th>Day</th><th>Name</th><th>Kind</th><th>Amount</th><th>Status</th>' +
+        '</tr></thead><tbody>';
+      items.forEach(function (r) {
+        html += '<tr>' +
+          '<td>Day ' + r.day_of_month + '</td>' +
+          '<td>' + htmlEsc(r.name) + '</td>' +
+          '<td class="muted">' + htmlEsc(r.kind) + '</td>' +
+          '<td>' + fmtMinor(r.amount_minor || 0) + '</td>' +
+          '<td><span class="tag ' + (r.active ? 'ok' : '') + '">' + (r.active ? 'active' : 'paused') + '</span></td>' +
+          '</tr>';
+      });
+      html += '</tbody></table>';
+      box.innerHTML = html;
+    })
+    .catch(function (e) {
+      console.error('Recurring load failed:', e);
+    });
+}
+
+function _planPostDue() {
+  if (!_planPeriod) return;
+  post('/api/plan/recurring/post-due', { period: _planPeriod })
+    .then(function (data) {
+      var posted = (data.posted || []).filter(function (r) { return !r.already_posted; }).length;
+      var already = data.already || 0;
+      if (posted > 0) {
+        toast('Posted ' + posted + ' due recurring item' + (posted === 1 ? '' : 's') + '.', 'ok');
+        planRefresh();
+      } else if (already > 0) {
+        toast('All ' + already + ' due items were already posted for ' + _planPeriod + '.', 'ok');
+      } else {
+        toast('No recurring items due yet for ' + _planPeriod + '.', 'ok');
+      }
+    })
+    .catch(function () { /* toast shown in post() */ });
 }
 
 /* ---- Forecast ---- */

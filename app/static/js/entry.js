@@ -51,6 +51,22 @@ function fmtPreviewLine(line) {
 
 /* ---- Public API ---- */
 
+function resetEntryForm() {
+  _replaceEntryId = null;
+  var btn = document.getElementById('save-btn');
+  if (btn) {
+    btn.innerText = 'Save';
+    btn.disabled = false;
+  }
+  _clearForm();
+  setToday();
+  var kindBtns = document.querySelectorAll('#entry-kind .kind-btn');
+  kindBtns.forEach(function (b, i) {
+    b.classList.toggle('active', i === 0);
+  });
+  _showFields('expense');
+}
+
 function initEntry() {
   _lastFrom = localStorage.getItem('pf.lastFrom') || '';
 
@@ -120,6 +136,15 @@ function _populateDropdowns() {
   _fillSelect(fromSel, cash);
   _fillSelect(toSel, cash);
   _fillSelect(catSel, _accounts.filter(function (a) { return true; }));
+
+  /* Apply the remembered From account (pf.lastFrom) if it is still valid.
+     _fillSelect restores a saved value only when the dropdown already had
+     one; on first open it is empty, so the remembered account never landed.
+     This is the one place that actually applies it. */
+  if (_lastFrom && fromSel) {
+    var valid = cash.some(function (a) { return String(a.id) === _lastFrom; });
+    if (valid) fromSel.value = _lastFrom;
+  }
 }
 
 function _fillSelect(sel, accounts) {
@@ -302,6 +327,9 @@ function _inferKind(lines, byId) {
     if (d === 'expense') return 'expense';
     if (c === 'income') return 'income';
     if (d === 'equity' || c === 'equity') return 'opening';
+    if (d === 'liability' && byId[drs[0].account_id] && byId[drs[0].account_id].subtype === 'loan') {
+      return 'loan_payment';
+    }
     if (d && c) return 'transfer';
   }
   return 'expense';
@@ -346,8 +374,12 @@ function startReplace(entryId, entry, lines) {
   } else if (kind === 'loan_payment') {
     pick('entry-from', crs[0].account_id);
     pick('entry-to', drs[0].account_id);
-    pick('entry-category', drs[1].account_id);
-    document.getElementById('entry-interest').value = _amountInput(drs[1].debit_minor);
+    if (drs[1]) {
+      pick('entry-category', drs[1].account_id);
+      document.getElementById('entry-interest').value = _amountInput(drs[1].debit_minor);
+    } else {
+      document.getElementById('entry-interest').value = '0.00';
+    }
   } else if (kind === 'opening') {
     var nonEquity = drs.concat(crs).filter(function (l) {
       return byId[l.account_id] && byId[l.account_id].type !== 'equity';

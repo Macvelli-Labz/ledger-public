@@ -6,7 +6,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 # Put the repo root on sys.path BEFORE importing api/core/tools, so the module
 # also works when uvicorn imports it from outside the repo root.
@@ -14,6 +14,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from api.deps import get_conn  # noqa: E402
 from api.errors import register_error_handlers  # noqa: E402
 from api.routes_accounts import router as accounts_router  # noqa: E402
 from api.schemas import HealthOut  # noqa: E402
@@ -43,8 +44,20 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
 
     @app.get("/api/health", response_model=HealthOut)
-    def health() -> HealthOut:
-        return HealthOut(status="ok", db="ok")
+    def health(conn=Depends(get_conn)) -> HealthOut:
+        """Live probe: actually touch the database, don't just claim 'ok'.
+
+        A health endpoint that returns a canned 'ok' tells you nothing when
+        the database is missing, locked, or corrupt. This runs a trivial
+        query through the real connection path; a failure surfaces as
+        db='error' with the app still up, so a monitor can see the
+        difference between 'server down' and 'server up, database broken'.
+        """
+        try:
+            conn.execute("SELECT 1").fetchone()
+            return HealthOut(status="ok", db="ok")
+        except Exception:
+            return HealthOut(status="degraded", db="error")
 
     @app.get("/api/config", include_in_schema=False)
     def config() -> dict:
@@ -53,8 +66,13 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def no_store(request, call_next):
         resp = await call_next(request)
-        if request.url.path.startswith("/static/") or request.url.path == "/":
+        path = request.url.path
+        # no-store on the shell, static assets and every API route (ledger
+        # JSON must never be cached); nosniff on every response.
+        if (path == "/" or path == "/api"
+                or path.startswith("/static/") or path.startswith("/api/")):
             resp.headers["Cache-Control"] = "no-store, must-revalidate"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
         return resp
 
     app.include_router(accounts_router, prefix="/api")

@@ -1,7 +1,7 @@
 """Snapshot routes — thin validators that call the module layer."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from api.deps import get_conn
 from api.schemas import SnapshotCreate

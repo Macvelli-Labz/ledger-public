@@ -75,10 +75,15 @@ def _recurring_income(conn: sqlite3.Connection, period: str) -> int:
 
 
 def _liquid_accounts(conn: sqlite3.Connection) -> list[dict]:
-    """All non-archived accounts: id, type, subtype, is_liquid."""
+    """All accounts (archived included): id, type, subtype, is_liquid, archived.
+
+    Archived accounts are included because a debt you still owe is still a
+    debt even if the account is archived — an archived credit card with a
+    remaining balance must not silently drop out of ``cards_owed_minor``.
+    The ``archived`` flag lets callers filter if they ever need to.
+    """
     return q(conn,
-             "SELECT id, type, subtype, is_liquid FROM account"
-             " WHERE archived = 0")
+             "SELECT id, type, subtype, is_liquid, archived FROM account")
 
 
 # ---------------------------------------------------------------------------

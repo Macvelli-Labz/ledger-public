@@ -36,6 +36,18 @@ class TestApiBase(unittest.TestCase):
         self.assertEqual(resp.json(), {"status": "ok", "db": "ok"})
 
     # ------------------------------------------------------------------
+    def test_no_store_and_nosniff_headers(self):
+        """Ledger JSON must not be cached: /api/, / and /static/ all carry
+        no-store. Every response also carries nosniff."""
+        for path in ("/api/health", "/", "/static/js/api.js"):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200, path)
+            self.assertIn(
+                "no-store", resp.headers.get("Cache-Control", ""), path)
+            self.assertEqual(resp.headers.get("X-Content-Type-Options"),
+                             "nosniff", path)
+
+    # ------------------------------------------------------------------
     def test_get_accounts_returns_list(self):
         """GET /api/accounts?type=expense → 200, non-empty list, all type==expense."""
         resp = self.client.get("/api/accounts?type=expense")

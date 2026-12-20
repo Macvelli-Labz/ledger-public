@@ -120,7 +120,7 @@ def update(conn: sqlite3.Connection, goal_id: int, **fields) -> None:
     ``exclude_unset`` fields, so ``{"name": null}`` would otherwise become
     ``UPDATE goal SET name = NULL`` and a 500.  ``target_date`` stays
     nullable (clearing a date is legitimate); ``status`` keeps its own
-    validation.
+    validation.  An empty update is a no-op (no SQL is built).
     """
     allowed = ("account_id", "name", "target_minor", "monthly_planned_minor",
                "target_date", "status")
@@ -139,6 +139,38 @@ def update(conn: sqlite3.Connection, goal_id: int, **fields) -> None:
         v = fields["target_minor"]
         if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
             raise ValidationError("bad_goal")
+    if "monthly_planned_minor" in fields:
+        v = fields["monthly_planned_minor"]
+        if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            raise ValidationError("bad_goal")
+    if "target_date" in fields and fields["target_date"] is not None:
+        try:
+            datetime.date.fromisoformat(fields["target_date"])
+        except (ValueError, TypeError):
+            raise ValidationError("bad_date") from None
+    if "name" in fields:
+        n = fields["name"]
+        if not isinstance(n, str) or not n.strip():
+            raise ValidationError("bad_goal")
+    if "account_id" in fields:
+        aid = fields["account_id"]
+        if not isinstance(aid, int) or isinstance(aid, bool) or aid <= 0:
+            raise ValidationError("bad_goal")
+        from modules import accounts as accounts_mod
+        if accounts_mod.get(conn, aid) is None:
+            raise ValidationError("unknown_account")
+
+    if not fields:
+        # No fields to update — validate the goal exists, then return.
+        with tx(conn):
+            existing = q(
+                conn,
+                "SELECT id FROM goal WHERE id = :gid",
+                gid=goal_id,
+            )
+            if not existing:
+                raise NotFoundError("goal_not_found")
+        return
 
     with tx(conn):
         existing = q(

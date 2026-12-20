@@ -287,3 +287,34 @@ class TestApiTransactions(unittest.TestCase):
         body = resp.json()
         self.assertIn("error", body)
         self.assertEqual(body["error"]["code"], "bad_kind")
+
+    # ------------------------------------------------------------------
+    def test_list_transactions_search_and_hide_reversals(self):
+        """GET /api/transactions?q=... filters description case-insensitively;
+        hide_reversals=true excludes reversal entries."""
+        bank_id, grocery_id, _ = self._seed_accounts()
+        r1 = self.client.post("/api/transactions", json={
+            "kind": "expense", "entry_date": "2026-11-03",
+            "description": "Office lunch", "amount_minor": 1500,
+            "from_account_id": bank_id, "category_account_id": grocery_id,
+        })
+        eid = r1.json()["id"]
+        self.client.post("/api/transactions", json={
+            "kind": "expense", "entry_date": "2026-11-04",
+            "description": "Petrol pump", "amount_minor": 6500,
+            "from_account_id": bank_id, "category_account_id": grocery_id,
+        })
+        self.client.post(f"/api/transactions/{eid}/reverse", json={"reason": "dup"})
+
+        # Original + its reversal ("Reversal of Office lunch ...") both match
+        res_q = self.client.get("/api/transactions?q=OFFICE").json()
+        self.assertEqual(res_q["total"], 2)
+
+        res_q_no_rev = self.client.get("/api/transactions?q=OFFICE&hide_reversals=true").json()
+        self.assertEqual(res_q_no_rev["total"], 1)
+        self.assertEqual(res_q_no_rev["items"][0]["description"], "Office lunch")
+
+        res_all = self.client.get("/api/transactions").json()
+        res_no_rev = self.client.get("/api/transactions?hide_reversals=true").json()
+        self.assertEqual(res_all["total"], 3)
+        self.assertEqual(res_no_rev["total"], 2)

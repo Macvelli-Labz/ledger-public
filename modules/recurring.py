@@ -76,8 +76,10 @@ def create(
 
     Optional fields validate when present:
 
-    * ``interest_minor`` — int >= 0
-    * ``start_period`` / ``end_period`` — valid ``'YYYY-MM'`` strings
+    * ``interest_minor`` — int >= 0, and for ``loan_payment`` must be < amount
+    * ``start_period`` / ``end_period`` — valid ``'YYYY-MM'`` strings, and
+      ``start_period <= end_period`` when both are given
+    * account ids — must exist and be valid for the kind
 
     Everything else is stored as-is (including ``None`` for optional account refs).
     """
@@ -99,6 +101,8 @@ def create(
     if not isinstance(interest_minor, int) or isinstance(interest_minor, bool) \
             or interest_minor < 0:
         raise ValidationError("bad_interest")
+    if kind == "loan_payment" and interest_minor >= amount_minor:
+        raise ValidationError("bad_interest")
 
     # --- validate description ---
     if description is None or not description.strip():
@@ -109,6 +113,26 @@ def create(
         days_in_month(start_period)
     if end_period is not None:
         days_in_month(end_period)
+    if start_period is not None and end_period is not None \
+            and start_period > end_period:
+        raise ValidationError("bad_period")
+
+    # --- validate accounts against the kind (same rules as a one-off entry) ---
+    from modules.transactions import build_lines
+    try:
+        build_lines(
+            conn,
+            kind,
+            amount_minor,
+            from_account_id=from_account_id,
+            to_account_id=to_account_id,
+            category_account_id=category_account_id,
+            interest_minor=interest_minor,
+        )
+    except ValidationError as exc:
+        # Re-raise with the specific code (e.g. wrong_account_type) rather than
+        # a generic bad_account, so the API caller gets an actionable message.
+        raise ValidationError(exc.code) from None
 
     with tx(conn):
         cur = execute(
@@ -142,23 +166,34 @@ def committed_remaining(conn: sqlite3.Connection, period: str, today_day: int) -
 
     Excludes ``income`` items (they don't consume spending freedom).
     Includes transfers because moving to savings constrains liquid cash.
+
+    An item whose ``source_key`` ``recurring_{id}_{period}`` is already in
+    ``journal_entry`` has been posted this period, so it is no longer a
+    future commitment even if its ``day_of_month`` has not arrived yet.
     """
     days_in_month(period)  # validates period format
 
-    row = q1(
+    rows = q(
         conn,
         (
-            "SELECT COALESCE(SUM(amount_minor), 0) AS total FROM recurring"
-            " WHERE active = 1"
-            " AND (start_period IS NULL OR start_period <= :p)"
-            " AND (end_period IS NULL OR end_period >= :p)"
-            " AND day_of_month >= :td"
-            " AND kind IN ('expense', 'loan_payment', 'transfer')"
+            "SELECT r.id, r.amount_minor FROM recurring r"
+            " WHERE r.active = 1"
+            " AND (r.start_period IS NULL OR r.start_period <= :p)"
+            " AND (r.end_period IS NULL OR r.end_period >= :p)"
+            " AND r.day_of_month >= :td"
+            " AND r.kind IN ('expense', 'loan_payment', 'transfer')"
         ),
         p=period,
         td=today_day,
     )
-    return int(row["total"])
+    total = 0
+    for r in rows:
+        rid = int(r["id"])
+        sk = "recurring_%d_%s" % (rid, period)
+        posted = q1(conn, "SELECT 1 FROM journal_entry WHERE source_key = :sk", sk=sk)
+        if posted is None:
+            total += int(r["amount_minor"])
+    return total
 
 
 def post_due(conn: sqlite3.Connection, period: str, today_day: int) -> list[dict]:

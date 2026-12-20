@@ -155,6 +155,24 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(s["safe_minor"], -500000)
         self.assertLess(s["safe_minor"], 0)
 
+    # ---- 6b. review 2026-12-20 #15: an archived card is still a debt ------
+
+    def test_safe_to_spend_counts_archived_card_debt(self):
+        """A debt you still owe is still a debt even if the account is
+        archived. Archiving a card with a remaining balance must not silently
+        drop it out of ``cards_owed_minor`` and inflate ``safe_minor``."""
+        create(self.conn, "opening", "2026-07-01", "Opening", 500000,
+               to_account_id=self.BANK)
+        create(self.conn, "expense", "2026-07-05", "Card groceries", 200000,
+               from_account_id=self.CARD, category_account_id=self.GROCERY)
+        # Archive the card — it still carries a 2000.00 balance.
+        execute(self.conn, "UPDATE account SET archived = 1 WHERE id = :aid",
+                aid=self.CARD)
+        s = safe_to_spend(self.conn, "2026-10-15")
+        self.assertEqual(s["cards_owed_minor"], 200000,
+                         "archived card debt vanished from safe_to_spend")
+        self.assertEqual(s["safe_minor"], 300000)
+
     # ---- 7. goal progress from the account balance -----------------------
 
     def test_goal_progress_from_account_balance(self):

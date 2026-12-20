@@ -29,8 +29,14 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
+# Windows consoles default to cp1252; cmd_today prints em-dashes and
+# U+2212 minus signs. Reconfigure stdout so those never raise
+# UnicodeEncodeError on a default shell.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 from core import periods  # noqa: E402
-from core.db import connect, q1  # noqa: E402
+from core.db import connect, tx, q1  # noqa: E402
 from core.errors import AppError, NotFoundError  # noqa: E402
 from core.ledger import reverse as ledger_reverse  # noqa: E402
 from core.money import fmt, from_decimal_str  # noqa: E402
@@ -214,7 +220,8 @@ def cmd_show(conn, args) -> int:
 
 
 def cmd_reverse(conn, args) -> int:
-    reversal_id = ledger_reverse(conn, int(args.entry_id), args.reason)
+    with tx(conn):
+        reversal_id = ledger_reverse(conn, int(args.entry_id), args.reason)
     print("reversed %d with %d" % (int(args.entry_id), reversal_id))
     _print_entry(conn, reversal_id)
     return 0

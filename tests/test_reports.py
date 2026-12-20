@@ -215,6 +215,20 @@ class TestReports(unittest.TestCase):
         bank = [r for r in rows if r["account_id"] == self.a1000][0]
         self.assertIsNone(bank["resolve_key"])
 
+    def test_account_balances_carry_archived_flag(self):
+        """Review 2026-12-20 #15: every row carries an ``archived`` boolean
+        so the UI can dim or filter archived accounts without the module
+        deciding what to hide. Archived accounts are still reported."""
+        self._archive_direct("1300")  # Vehicle — no postings, but archived
+        rows = account_balances(self.conn, "2026-10-31")
+        by_code = {r["code"]: r for r in rows}
+        self.assertIn("1300", by_code,
+                      "archived account vanished from account_balances")
+        self.assertIs(by_code["1300"]["archived"], True)
+        self.assertIs(by_code["1000"]["archived"], False)
+        for r in rows:
+            self.assertIsInstance(r["archived"], bool)
+
     # -- trend -------------------------------------------------------------
 
     def test_net_worth_trend_month_ends(self):

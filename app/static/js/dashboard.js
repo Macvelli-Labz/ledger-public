@@ -116,11 +116,13 @@ function loadDashboard(asOf) {
     dashLast = res[0];
     dashTrend = (res[1] || []).map(function (p) {
       var d = dashParse(p.as_of);
+      var minor = p.net_minor || 0;
       return {
         key: p.as_of.slice(0, 7),
         label: MONTH_NAMES[d.m - 1].slice(0, 3),
         full: MONTH_NAMES[d.m - 1] + ' ' + d.y,
-        v: (p.net_minor || 0) / 100
+        minor: minor,
+        v: minor / 100
       };
     });
     renderDashboard(res[0], res[2] || []);
@@ -164,9 +166,9 @@ function renderDashboard(data, spending) {
   var dEl = document.getElementById('nw-delta');
   var nEl = document.getElementById('nw-note');
   if (dashTrend.length >= 2) {
-    var prev = dashTrend[dashTrend.length - 2].v * 100;
-    var now = nw.net_minor || 0;
-    var pct = prev ? ((now - prev) / prev * 100) : 0;
+    var prevMinor = dashTrend[dashTrend.length - 2].minor;
+    var nowMinor = nw.net_minor || 0;
+    var pct = prevMinor ? ((nowMinor - prevMinor) / Math.abs(prevMinor) * 100) : 0;
     dEl.textContent = (pct >= 0 ? '\u25b2 ' : '\u25bc ') + Math.abs(pct).toFixed(2) + '%';
     dEl.className = 'pill' + (pct < 0 ? ' neg' : '');
     nEl.textContent = 'vs ' + dashTrend[dashTrend.length - 2].label;
@@ -265,7 +267,7 @@ function dashRenderChart() {
     var last = i === n - 1;
     dots += '<g><circle cx="' + c[0] + '" cy="' + c[1] + '" r="' + (last ? 3.4 : 2.6) + '" fill="' +
             (last ? accent : dotFill) + '" stroke="' + accent + '" stroke-width="1.4"/>' +
-            '<title>' + pts[i].full + ' \u00b7 RM ' + dashRm(pts[i].v * 100) + '</title></g>';
+            '<title>' + pts[i].full + ' \u00b7 RM ' + dashRm(pts[i].minor) + '</title></g>';
   });
 
   el.innerHTML =
@@ -280,32 +282,32 @@ function dashRenderChart() {
       dots + labels +
     '</svg>';
 
-  /* strip + sub */
+  /* strip + sub (integer sen only) */
   var first = pts[0], lastP = pts[pts.length - 1];
   var lo2 = pts[0], hi2 = pts[0];
-  pts.forEach(function (p) { if (p.v < lo2.v) lo2 = p; if (p.v > hi2.v) hi2 = p; });
+  pts.forEach(function (p) { if (p.minor < lo2.minor) lo2 = p; if (p.minor > hi2.minor) hi2 = p; });
 
   var moves = [];
   for (var k = 1; k < pts.length; k++) {
-    moves.push({ label: pts[k].label, full: pts[k].full, v: (pts[k].v - pts[k-1].v) * 100 });
+    moves.push({ label: pts[k].label, full: pts[k].full, minor: pts[k].minor - pts[k-1].minor });
   }
   /* A one-month window has no moves; the strip shows zeros rather than
-     letting `best.v` throw and blank the whole dashboard (hit by any view
-     whose trend has a single point, e.g. the first month). */
-  var best = moves[0] || { v: 0, full: lastP.full };
-  var worst = moves[0] || { v: 0, full: lastP.full };
-  moves.forEach(function (m) { if (m.v > best.v) best = m; if (m.v < worst.v) worst = m; });
+     letting `best.minor` throw and blank the whole dashboard. */
+  var best = moves[0] || { minor: 0, full: lastP.full };
+  var worst = moves[0] || { minor: 0, full: lastP.full };
+  moves.forEach(function (m) { if (m.minor > best.minor) best = m; if (m.minor < worst.minor) worst = m; });
 
+  var periodDelta = lastP.minor - first.minor;
   document.getElementById('chart-sub').textContent =
     'Monthly close \u00b7 ' + first.full + ' \u2014 ' + lastP.full;
   document.getElementById('chart-delta').textContent =
-    (lastP.v - first.v >= 0 ? '+' : '\u2212') + 'RM ' + dashRm(Math.abs(lastP.v - first.v) * 100) + ' over the period';
-  document.getElementById('stat-low').innerHTML = dashRm(lo2.v * 100) + '<small>' + lo2.full + '</small>';
-  document.getElementById('stat-high').innerHTML = dashRm(hi2.v * 100) + '<small>' + hi2.full + '</small>';
+    (periodDelta >= 0 ? '+' : '\u2212') + 'RM ' + dashRm(Math.abs(periodDelta)) + ' over the period';
+  document.getElementById('stat-low').innerHTML = dashRm(lo2.minor) + '<small>' + lo2.full + '</small>';
+  document.getElementById('stat-high').innerHTML = dashRm(hi2.minor) + '<small>' + hi2.full + '</small>';
   document.getElementById('stat-best').innerHTML =
-    (best.v >= 0 ? '+' : '\u2212') + dashRm(Math.abs(best.v)) + '<small>' + best.full + '</small>';
+    (best.minor >= 0 ? '+' : '\u2212') + dashRm(Math.abs(best.minor)) + '<small>' + best.full + '</small>';
   document.getElementById('stat-worst').innerHTML =
-    (worst.v >= 0 ? '+' : '\u2212') + dashRm(Math.abs(worst.v)) + '<small>' + worst.full + '</small>';
+    (worst.minor >= 0 ? '+' : '\u2212') + dashRm(Math.abs(worst.minor)) + '<small>' + worst.full + '</small>';
 }
 
 /* ---------- donut ---------- */
@@ -398,18 +400,37 @@ function dashGap(r) {
   if (r.actual_minor == null) return null;
   return (r.actual_minor || 0) - (r.balance_minor || 0);
 }
-function renderAccounts(data) {
-  var rows = (data.balances || []).filter(function (r) {
-    return (r.type === 'asset' && r.is_liquid) || r.type === 'liability';
+function dashWatched(data) {
+  return (data.balances || []).filter(function (r) {
+    return !r.archived && ((r.type === 'asset' && r.is_liquid) || r.type === 'liability');
   });
+}
+
+function dashParseSignedAmount(str) {
+  var s = String(str || '').trim().replace(/,/g, '');
+  var neg = false;
+  if (s.indexOf('-') === 0) { neg = true; s = s.slice(1).trim(); }
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  var parts = s.split('.');
+  var minor = parseInt(parts[0], 10) * 100;
+  if (parts.length > 1) {
+    var frac = parts[1];
+    if (frac.length === 1) frac += '0';
+    minor += parseInt(frac, 10);
+  }
+  return neg ? -minor : minor;
+}
+
+function renderAccounts(data) {
+  var rows = dashWatched(data);
 
   var html = '';
   if (!rows.length) {
     html = '<tr><td colspan="5" class="muted" style="padding:16px 0">No liquid or debt accounts yet.</td></tr>';
   }
-  /* Adjust posts a snapshot as of the view's date. From a past-month view
-     that is a backdated snapshot (server error / permanent drift), so the
-     button is offered only when the view is closed at today. */
+  /* Recording or adjusting posts a snapshot as of the view's date. From a
+     past-month view that is a backdated snapshot (server error / permanent
+     drift), so these controls are offered only when closed at today. */
   var canAdjust = dashAsOf === dashTodayISO();
 
   rows.forEach(function (r) {
@@ -418,7 +439,17 @@ function renderAccounts(data) {
     var status = r.actual_minor == null ? 'stale' : (matched ? 'matched' : 'review');
     var dot = status === 'matched' ? '' : (status === 'review' ? 'warn' : 'idle');
 
-    html += '<tr>' +
+    var actionHtml = '';
+    if (canAdjust) {
+      if (diff) {
+        actionHtml += '<button class="btn-adjust" data-account="' + r.account_id + '" data-actual="' + r.actual_minor + '">Adjust</button> ';
+      }
+      actionHtml += '<button class="btn-record" data-account="' + r.account_id + '" data-name="' + htmlEsc(r.name) + '" data-ledger="' + r.balance_minor + '">Record</button>';
+    } else {
+      actionHtml = '<span class="tag ' + (status === 'matched' ? 'ok' : '') + '">' + status + '</span>';
+    }
+
+    html += '<tr data-acct-row="' + r.account_id + '">' +
       '<td><div class="acct-name"><span class="st ' + dot + '"></span>' +
         '<div>' + htmlEsc(r.name) + '<small>' + htmlEsc(r.subtype || r.type) +
         (r.actual_minor == null ? ' \u00b7 never recorded' : '') + '</small></div></div></td>' +
@@ -426,10 +457,7 @@ function renderAccounts(data) {
       '<td class="num" style="color:var(--muted)">' + dashRm(r.balance_minor) + '</td>' +
       '<td class="num ' + (diff ? 'diff-out' : '') + '">' +
         (diff == null ? '\u2014' : (diff > 0 ? '+' : '') + dashRm(diff)) + '</td>' +
-      '<td class="right">' + ((diff && canAdjust)
-          ? '<button class="btn-adjust" data-account="' + r.account_id + '" data-actual="' + r.actual_minor + '">Adjust</button>'
-          : '<span class="tag ' + (status === 'matched' ? 'ok' : '') + '">' + status + '</span>') +
-      '</td></tr>';
+      '<td class="right">' + actionHtml + '</td></tr>';
   });
   document.getElementById('accounts').innerHTML = html;
 
@@ -443,8 +471,57 @@ function renderAccounts(data) {
         adjust: true,
         note: 'adjusted from dashboard'
       }).then(function () {
+        toast('Adjusted to actual.', 'ok');
         loadDashboard(dashAsOf);
       }).catch(function () { /* toast shown in post() */ });
+    });
+  });
+
+  document.querySelectorAll('#accounts .btn-record').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var aid = parseInt(btn.getAttribute('data-account'), 10);
+      var name = btn.getAttribute('data-name');
+      var ledger = parseInt(btn.getAttribute('data-ledger'), 10);
+      var existing = document.querySelector('#accounts tr.snap-inline-row');
+      if (existing) {
+        var same = existing.getAttribute('data-for') === String(aid);
+        existing.remove();
+        if (same) return;
+      }
+      var tr = btn.closest('tr');
+      var formRow = document.createElement('tr');
+      formRow.className = 'snap-inline-row';
+      formRow.setAttribute('data-for', String(aid));
+      formRow.innerHTML =
+        '<td colspan="5"><div class="snap-inline">' +
+          '<span class="muted">Bank balance for <strong>' + htmlEsc(name) + '</strong>:</span>' +
+          '<input type="text" class="snap-amt" placeholder="' + dashRm(ledger) + '" inputmode="decimal">' +
+          '<label class="snap-chk"><input type="checkbox" class="snap-adj"> Adjust to actual</label>' +
+          '<button type="button" class="btn-adjust snap-save">Save</button>' +
+          '<button type="button" class="btn-record snap-cancel">Cancel</button>' +
+        '</div></td>';
+      tr.parentNode.insertBefore(formRow, tr.nextSibling);
+      var inp = formRow.querySelector('.snap-amt');
+      if (inp) inp.focus();
+      formRow.querySelector('.snap-cancel').addEventListener('click', function () { formRow.remove(); });
+      formRow.querySelector('.snap-save').addEventListener('click', function () {
+        var minor = dashParseSignedAmount(inp.value);
+        if (minor === null) {
+          toast('Enter a valid amount, e.g. 1,250.50', 'error');
+          return;
+        }
+        var doAdj = formRow.querySelector('.snap-adj').checked;
+        post('/api/snapshots', {
+          account_id: aid,
+          as_of_date: dashAsOf,
+          actual_minor: minor,
+          adjust: doAdj,
+          note: doAdj ? 'recorded & adjusted from dashboard' : 'recorded from dashboard'
+        }).then(function () {
+          toast(doAdj ? 'Balance recorded and adjusted.' : 'Balance recorded.', 'ok');
+          loadDashboard(dashAsOf);
+        }).catch(function () { /* toast shown in post() */ });
+      });
     });
   });
 
@@ -455,9 +532,7 @@ function renderAccounts(data) {
 
 /* how many accounts have a recorded, matching balance */
 function dashReconCount(data) {
-  var watched = (data.balances || []).filter(function (r) {
-    return (r.type === 'asset' && r.is_liquid) || r.type === 'liability';
-  });
+  var watched = dashWatched(data);
   var matched = 0, lastDate = null, days = null;
   watched.forEach(function (r) {
     if (dashGap(r) === 0) matched++;
@@ -474,9 +549,7 @@ function renderAttention(data) {
   var el = document.getElementById('attention');
   var items = [];
 
-  var watched = (data.balances || []).filter(function (r) {
-    return (r.type === 'asset' && r.is_liquid) || r.type === 'liability';
-  });
+  var watched = dashWatched(data);
 
   /* A real gap between ledger and bank — worth one row each. */
   watched.forEach(function (r) {
@@ -488,18 +561,35 @@ function renderAttention(data) {
     }
   });
 
-  /* Never recorded / gone stale — one row, not ten. */
-  var stale = watched.filter(function (r) { return r.stale; });
-  if (stale.length) {
-    var names = stale.slice(0, 3).map(function (r) { return r.name; }).join(', ');
-    var more = stale.length > 3 ? ' +' + (stale.length - 3) + ' more' : '';
-    var oldest = 0;
-    stale.forEach(function (r) { if (r.days_since != null && r.days_since > oldest) oldest = r.days_since; });
+  /* Never recorded / gone stale — one row, not ten. Distinguish the two:
+     an account with no snapshot at all is "never recorded"; one whose
+     snapshot is older than the stale threshold is "stale". */
+  var never = watched.filter(function (r) { return r.actual_minor == null; });
+  var stale = watched.filter(function (r) {
+    return r.actual_minor != null && r.stale;
+  });
+  if (never.length || stale.length) {
+    var parts = [];
+    if (never.length) {
+      var neverNames = never.slice(0, 3).map(function (r) { return r.name; }).join(', ');
+      var neverMore = never.length > 3 ? ' +' + (never.length - 3) + ' more' : '';
+      parts.push(never.length + (never.length === 1 ? ' account has' : ' accounts have') +
+                 ' no balance recorded' + (neverNames ? ': ' + neverNames + neverMore : ''));
+    }
+    if (stale.length) {
+      var staleNames = stale.slice(0, 3).map(function (r) { return r.name; }).join(', ');
+      var staleMore = stale.length > 3 ? ' +' + (stale.length - 3) + ' more' : '';
+      var oldest = 0;
+      stale.forEach(function (r) { if (r.days_since != null && r.days_since > oldest) oldest = r.days_since; });
+      parts.push(stale.length + (stale.length === 1 ? ' account is' : ' accounts are') +
+                 ' stale' + (staleNames ? ': ' + staleNames + staleMore : '') +
+                 (oldest ? ' \u00b7 oldest ' + oldest + ' days' : ''));
+    }
     items.push({
       warn: true,
-      text: stale.length + (stale.length === 1 ? ' account has' : ' accounts have') + ' no balance recorded',
-      meta: names + more + (oldest ? ' \u00b7 oldest ' + oldest + ' days' : ''),
-      when: oldest ? oldest + 'd' : 'new'
+      text: parts.join(' \u00b7 '),
+      meta: '',
+      when: 'reconcile'
     });
   }
 

@@ -274,6 +274,8 @@ def list_entries(
     date_from: str | None = None,
     date_to: str | None = None,
     account_id: int | None = None,
+    query: str | None = None,
+    hide_reversals: bool = False,
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict]:
@@ -281,7 +283,9 @@ def list_entries(
 
     ``date_from`` / ``date_to`` are inclusive ``'YYYY-MM-DD'`` bounds on
     ``entry_date``.  ``account_id`` matches any entry that has a line on that
-    account.  Returns a list of dicts with keys ``id``, ``entry_date``,
+    account.  ``query`` filters descriptions by case-insensitive substring.
+    ``hide_reversals`` excludes reversal entries (``reverses_entry_id IS NOT NULL``).
+    Returns a list of dicts with keys ``id``, ``entry_date``,
     ``description``, ``source_type``, ``source_id``, ``source_key``,
     ``amount_minor``.
     """
@@ -300,6 +304,11 @@ def list_entries(
             "WHERE jl.entry_id = je.id AND jl.account_id = :account_id)"
         )
         params["account_id"] = account_id
+    if query:
+        conditions.append("LOWER(je.description) LIKE :q")
+        params["q"] = f"%{query.strip().lower()}%"
+    if hide_reversals:
+        conditions.append("je.reverses_entry_id IS NULL")
     where = ""
     if conditions:
         where = " WHERE " + " AND ".join(conditions)
@@ -330,7 +339,12 @@ def list_entries(
 
 
 def count_entries(
-    conn, date_from: str | None = None, date_to: str | None = None, account_id: int | None = None
+    conn,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    account_id: int | None = None,
+    query: str | None = None,
+    hide_reversals: bool = False,
 ) -> int:
     """Count journal entries matching the same filters as ``list_entries``.
 
@@ -351,6 +365,11 @@ def count_entries(
             "WHERE jl.entry_id = je.id AND jl.account_id = :account_id)"
         )
         params["account_id"] = account_id
+    if query:
+        conditions.append("LOWER(je.description) LIKE :q")
+        params["q"] = f"%{query.strip().lower()}%"
+    if hide_reversals:
+        conditions.append("je.reverses_entry_id IS NULL")
     where = ""
     if conditions:
         where = " WHERE " + " AND ".join(conditions)

@@ -294,3 +294,15 @@ class TestApiPlan(unittest.TestCase):
         self.assertEqual(body["plan"]["period"], "2026-10")
         self.assertEqual(body["plan"]["days_elapsed"], 15)
         self.assertEqual(body["plan"]["days_in_month"], 31)
+
+    # ------------------------------------------------------------------
+    def test_export_csv_route(self):
+        """GET /api/plan/export/accounts returns text/csv; bad table → 422."""
+        resp = self.client.get("/api/plan/export/accounts")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/csv", resp.headers["content-type"])
+        self.assertTrue(resp.text.startswith("id,code,name,type,"))
+
+        bad = self.client.get("/api/plan/export/nope")
+        self.assertEqual(bad.status_code, 422)
+        self.assertEqual(bad.json()["error"]["code"], "unknown_export_table")

@@ -166,8 +166,24 @@ def _post_adjustment(conn, acc, as_of_date: str, difference: int) -> int:
 # latest()
 # ---------------------------------------------------------------------------
 
-def latest(conn: sqlite3.Connection, account_id: int) -> sqlite3.Row | None:
-    """The most recent snapshot row for the account, or ``None``."""
+def latest(conn: sqlite3.Connection, account_id: int,
+           as_of: str | None = None) -> sqlite3.Row | None:
+    """The most recent snapshot row for the account on or before *as_of*.
+
+    ``as_of`` defaults to no filter (the true latest). ``status()`` passes
+    the view date so a historical view never sees a future snapshot.
+    """
+    if as_of is not None:
+        return q1(
+            conn,
+            (
+                "SELECT * FROM balance_snapshot"
+                " WHERE account_id = :aid AND as_of_date <= :as_of"
+                " ORDER BY as_of_date DESC, id DESC LIMIT 1"
+            ),
+            aid=account_id,
+            as_of=as_of,
+        )
     return q1(
         conn,
         (
@@ -208,7 +224,7 @@ def status(
     out: list[dict] = []
     for acc in accounts:
         acc_id = int(acc["id"])
-        snap = latest(conn, acc_id)
+        snap = latest(conn, acc_id, as_of)
         ledger_minor = natural_balance(conn, acc_id, as_of)
         actual_minor: int | None = None
         difference_minor: int | None = None

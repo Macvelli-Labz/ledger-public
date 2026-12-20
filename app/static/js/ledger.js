@@ -8,17 +8,31 @@
 var _ledgerOffset = 0;
 var _ledgerTotal = 0;
 var _ledgerLimit = 100;
+var _ledgerListenersBound = false;
+var _ledgerSearchTimer = null;
 
 function loadLedger() {
   _ledgerOffset = 0;
   _ledgerTotal = 0;
   _loadEntries(false);
 
-  /* Filter listeners */
-  document.getElementById('ledger-from').addEventListener('change', _resetAndLoad);
-  document.getElementById('ledger-to').addEventListener('change', _resetAndLoad);
-  document.getElementById('ledger-account').addEventListener('change', _resetAndLoad);
-  document.getElementById('load-more-btn').addEventListener('click', _loadMore);
+  /* Filter listeners — bound once, not on every load. */
+  if (!_ledgerListenersBound) {
+    _ledgerListenersBound = true;
+    document.getElementById('ledger-from').addEventListener('change', _resetAndLoad);
+    document.getElementById('ledger-to').addEventListener('change', _resetAndLoad);
+    document.getElementById('ledger-account').addEventListener('change', _resetAndLoad);
+    var searchEl = document.getElementById('ledger-search');
+    if (searchEl) {
+      searchEl.addEventListener('input', function () {
+        clearTimeout(_ledgerSearchTimer);
+        _ledgerSearchTimer = setTimeout(_resetAndLoad, 220);
+      });
+    }
+    var hideRevEl = document.getElementById('ledger-hide-rev');
+    if (hideRevEl) hideRevEl.addEventListener('change', _resetAndLoad);
+    document.getElementById('load-more-btn').addEventListener('click', _loadMore);
+  }
 }
 
 function setLedgerAccounts(accounts) {
@@ -40,10 +54,16 @@ function _loadEntries(append) {
   var fromVal = document.getElementById('ledger-from').value;
   var toVal = document.getElementById('ledger-to').value;
   var acctVal = document.getElementById('ledger-account').value;
+  var searchEl = document.getElementById('ledger-search');
+  var qVal = searchEl ? searchEl.value.trim() : '';
+  var hideRevEl = document.getElementById('ledger-hide-rev');
+  var hideRev = hideRevEl && hideRevEl.checked;
 
   if (fromVal) url += '&from=' + encodeURIComponent(fromVal);
   if (toVal) url += '&to=' + encodeURIComponent(toVal);
   if (acctVal) url += '&account_id=' + encodeURIComponent(acctVal);
+  if (qVal) url += '&q=' + encodeURIComponent(qVal);
+  if (hideRev) url += '&hide_reversals=true';
 
   get(url)
     .then(function (data) {
@@ -222,67 +242,6 @@ function _doReplace(entryId, data) {
     return;
   }
   startReplace(entryId, data.entry, data.lines || []);
-}
-
-function _openEntryForm(entry, lines) {
-  /* Switch to entry tab */
-  var entryTab = document.querySelector('.tab[data-panel="entry-panel"]');
-  if (entryTab) {
-    entryTab.click();
-  }
-
-  /* Set the kind from the first line analysis */
-  /* We need to reconstruct the kind from the line data.
-     For now, we set the kind from source_type: 'manual' entries can be replaced.
-     We'll use a simple heuristic: count debits and credits to infer kind. */
-  var drCount = 0, crCount = 0;
-  var kind = 'expense'; /* default */
-
-  lines.forEach(function (line) {
-    if (line.debit_minor > 0) drCount++;
-    if (line.credit_minor > 0) crCount++;
-  });
-
-  /* Set the description and date */
-  document.getElementById('entry-date').value = entry.entry_date;
-  document.getElementById('entry-desc').value = entry.description;
-
-  /* Set the amount from the entry */
-  document.getElementById('entry-amount').value = _fmtDisplayMinor(entry.amount_minor);
-
-  /* Try to infer and set the kind */
-  /* If we can determine the kind from source_key pattern, use that */
-  if (entry.source_key && entry.source_key.indexOf('replace_') === 0) {
-    /* This was a replacement, infer from original */
-  }
-
-  /* For now, default to expense and let the user adjust */
-  var kindBtns = document.querySelectorAll('#entry-kind .kind-btn');
-  kindBtns.forEach(function (b) {
-    b.classList.remove('active');
-    if (b.getAttribute('data-kind') === kind) {
-      b.classList.add('active');
-    }
-  });
-  document.getElementById('entry-kind-hidden').value = kind;
-  _showFields(kind);
-
-  /* Set account IDs from line data */
-  lines.forEach(function (line) {
-    /* Mark which account is debit and which is credit */
-    /* Simple: set from/to based on first debit/credit line */
-  });
-
-  /* Trigger a preview */
-  _debouncePreview();
-}
-
-function _fmtDisplayMinor(minor) {
-  var rm = Math.trunc(minor / 100);
-  var sen = Math.abs(minor) % 100;
-  var s = String(sen);
-  if (s.length < 2) s = '0' + s;
-  return rm + '.' + s;
 }
 
 /* htmlEsc lives in dashboard.js (loaded first). Do not redefine it here. */

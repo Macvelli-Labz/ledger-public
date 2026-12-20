@@ -79,13 +79,16 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+var _toastTimer = null;
+
 function toast(message, kind) {
   var el = document.getElementById('toast');
   if (!el) return;
+  clearTimeout(_toastTimer);
   el.textContent = message;
   el.className = 'toast ' + (kind || 'error');
   el.style.display = 'block';
-  setTimeout(function () {
+  _toastTimer = setTimeout(function () {
     el.style.display = 'none';
   }, 4000);
 }

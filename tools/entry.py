@@ -38,7 +38,9 @@ from core.periods import period_of, validate_date  # noqa: E402
 from modules import accounts, budget, planner, snapshots  # noqa: E402
 from modules import transactions  # noqa: E402
 
-DEFAULT_DB = os.path.join("data", "personal.db")
+# Resolve against the repo root, not the CWD: a CWD-relative default would
+# open (or create) the wrong database when the tool runs from elsewhere.
+DEFAULT_DB = os.path.join(_REPO, "data", "personal.db")
 
 
 # ------------------------------------------------------------------ helpers

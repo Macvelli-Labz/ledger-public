@@ -29,6 +29,10 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
+# Resolve against the repo root, not the CWD: running the tool from any
+# other directory must not open (or create) a different database.
+DEFAULT_DB = os.path.join(_REPO, "data", "personal.db")
+
 from core import periods  # noqa: E402
 from core.db import connect, q, q1  # noqa: E402
 from core.errors import AppError  # noqa: E402
@@ -365,7 +369,7 @@ def _first_line(detail: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the ledger's integrity.")
-    parser.add_argument("--db", default=os.path.join("data", "personal.db"),
+    parser.add_argument("--db", default=DEFAULT_DB,
                         help="database path (default: data/personal.db)")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)

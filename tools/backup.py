@@ -31,8 +31,10 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
-DEFAULT_DB = os.path.join("data", "personal.db")
-DEFAULT_BACKUP_DIR = "backups"
+# Resolve against the repo root, not the CWD: a CWD-relative default would
+# back up (or look for backups in) the wrong place when run from elsewhere.
+DEFAULT_DB = os.path.join(_REPO, "data", "personal.db")
+DEFAULT_BACKUP_DIR = os.path.join(_REPO, "backups")
 PREFIX = "personal-"
 KEEP = 30
 

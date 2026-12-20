@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from core.db import connect, cursor_id, execute, q, q1, tx
+from core.db import connect, cursor_id, default_db_path, execute, q, q1, tx
 from core.errors import ValidationError
 
 
@@ -107,3 +107,36 @@ class TestDB(unittest.TestCase):
         with self.assertRaises(ValidationError) as ctx:
             q(self.conn, "SELECT ? AS a, :b AS b", b=1)
         self.assertEqual(ctx.exception.code, "mixed_params")
+
+    def test_default_db_path_prefers_env(self):
+        old = os.environ.get("PF_DB")
+        os.environ["PF_DB"] = self.db_path
+        try:
+            self.assertEqual(default_db_path(), self.db_path)
+        finally:
+            if old is None:
+                os.environ.pop("PF_DB", None)
+            else:
+                os.environ["PF_DB"] = old
+
+    def test_default_db_path_is_repo_root_not_cwd(self):
+        """Regression: the default must not follow the CWD.
+
+        A CWD-relative default let the server migrate one database (at the
+        repo root) while requests opened another (at ./data/personal.db of
+        whatever directory the process was launched from) — a silent split
+        brain, or a hard failure when no such directory exists.
+        """
+        old_env = os.environ.pop("PF_DB", None)
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(self.tmpdir)
+            repo_root = os.path.dirname(
+                os.path.dirname(os.path.abspath(__file__))
+            )
+            expected = os.path.join(repo_root, "data", "personal.db")
+            self.assertEqual(default_db_path(), expected)
+        finally:
+            os.chdir(old_cwd)
+            if old_env is not None:
+                os.environ["PF_DB"] = old_env

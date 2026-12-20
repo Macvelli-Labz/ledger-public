@@ -17,7 +17,7 @@ if str(_REPO_ROOT) not in sys.path:
 from api.errors import register_error_handlers  # noqa: E402
 from api.routes_accounts import router as accounts_router  # noqa: E402
 from api.schemas import HealthOut  # noqa: E402
-from core.db import connect  # noqa: E402
+from core.db import connect, default_db_path  # noqa: E402
 from tools.migrate import migrate, seed_if_empty  # noqa: E402
 
 
@@ -25,10 +25,10 @@ from tools.migrate import migrate, seed_if_empty  # noqa: E402
 async def lifespan(app: FastAPI):
     """Migrate + seed on startup."""
     # Resolve against the repo root, not the CWD: run.bat does `cd /d`, but
-    # uvicorn may be launched from anywhere. PF_DB still wins.
-    db_file = Path(os.environ.get("PF_DB") or _REPO_ROOT / "data" / "personal.db")
-    db_file.parent.mkdir(parents=True, exist_ok=True)
-    path = str(db_file)
+    # uvicorn may be launched from anywhere. PF_DB still wins. One resolution
+    # for the whole app: core.db.default_db_path() (deps.py uses it too).
+    path = default_db_path()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = connect(path)
     try:
         migrate(conn)

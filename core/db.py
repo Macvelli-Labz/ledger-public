@@ -4,13 +4,31 @@ No ORM, no async, no migrations library. All SQL is explicit.
 """
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from contextlib import contextmanager
+from pathlib import Path
 
 from core.errors import ValidationError
 
 _PLACEHOLDER_RE = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def default_db_path() -> str:
+    """The database path: ``PF_DB`` when set, else ``data/personal.db``.
+
+    The fallback resolves against the repo root, **not the CWD**, so the
+    server and every tool operate on one database no matter where the
+    process is launched from. A CWD-relative default would silently open
+    a *different* database whenever ``./data/`` happens to exist in the
+    working directory.
+    """
+    env = os.environ.get("PF_DB")
+    if env:
+        return env
+    repo_root = Path(__file__).resolve().parent.parent
+    return str(repo_root / "data" / "personal.db")
 
 
 def connect(path: str) -> sqlite3.Connection:

@@ -101,6 +101,9 @@ instead of inventing an account. Code ranges: `1xxx` assets, `2xxx` liabilities,
 `4xxx` income, `5xxx` expense. `--ref` makes a command idempotent: pasting the same
 line twice prints `already_posted` and posts nothing.
 
+_The command surface is mirrored in `OPERATING.md` §2 (message → command) — add
+or change a command and update both._
+
 ## Chart of accounts
 
 The agent picks categories from the seeded chart (MYR). Full list:

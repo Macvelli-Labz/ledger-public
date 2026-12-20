@@ -26,7 +26,8 @@ and the README's "How you operate it" section.
 
 Run these from the repo root. Windows: `pf.bat <cmd>`; any platform:
 `python tools/entry.py <cmd>`. Amounts are decimal strings — `45.00`, never
-`4500` and never a float.
+`4500` and never a float. The full nine-command reference with every flag
+lives in `README.md` §CLI — the two lists must stay in sync.
 
 | The human says | You run |
 |---|---|
